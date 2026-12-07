@@ -8,8 +8,24 @@ A provider for ohlc and trade data.
 [![npm download](https://img.shields.io/npm/dm/w-data-tdprovide.svg)](https://npmjs.org/package/w-data-tdprovide) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-data-tdprovide.svg)](https://www.jsdelivr.com/package/npm/w-data-tdprovide)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-data-tdprovide/global.html).
+## 定位
+讀取時間序列資料夾並提供區間查詢之工具
+
+## 何時用 / 不適用
+- 適用:K 線與指標序列分置兩資料夾、各序列以 `${key}.json` 存放,依序列鍵與時間區間讀取
+- 適用:回測等需反覆查詢單點值時,先以區間建立查詢函數(`buildGetTimeValueByTimeRange`)
+- 不適用:指標計算請用 w-data-trade;回測請用 w-trade-backtest;K 線下載請用 w-dwdata 系列(例如 w-dwdata-binance)
+- 不適用:CSV 讀寫請用 w-data-csv;本套件只讀不寫
+- 不適用:持續更新中之序列檔(首次讀取後即快取,不重讀)
+
+## API 一覽
+<!-- wpt:api:start -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WDataTdprovide | fdOhlc, fdParam | ohlc與交易數據提供器 |
+
+<!-- wpt:api:end -->
 
 ## Installation
 
@@ -106,3 +122,38 @@ test()
     })
 
 ```
+
+## 用法
+建立兩個序列資料夾後查詢區間與單點:
+
+```alias
+import fs from 'fs'
+import WDataTdprovide from 'w-data-tdprovide'
+
+//各序列以 `${key}.json` 存放, 內容為依 time 由小至大排序之陣列
+fs.mkdirSync('./data-ohlc', { recursive: true })
+fs.mkdirSync('./data-param', { recursive: true })
+fs.writeFileSync('./data-ohlc/btc.json', JSON.stringify([
+    { time: '2020-01-01T00:00:00', Close: 7173.32 },
+    { time: '2020-01-01T04:00:00', Close: 7195.23 },
+    { time: '2020-01-01T08:00:00', Close: 7225.01 },
+]))
+fs.writeFileSync('./data-param/btc_ma.json', JSON.stringify([
+    { time: '2020-01-01T04:00:00', param: 7184.275 },
+    { time: '2020-01-01T08:00:00', param: 7210.12 },
+]))
+
+let wdt = WDataTdprovide('./data-ohlc', './data-param')
+console.log(wdt.getKeysParam())
+// => [ 'btc_ma' ]
+console.log(await wdt.getTimeSeriesByTimeRange('btc', '2020-01-01T04:00:00', '2020-01-01T08:00:00'))
+// => [ { time: '2020-01-01T04:00:00', Close: 7195.23 }, { time: '2020-01-01T08:00:00', Close: 7225.01 } ]
+
+//建立指定區間之單點查詢函數 (key, time)
+let funValue = await wdt.buildGetTimeValueByTimeRange('2020-01-01T04:00:00', '2020-01-01T08:00:00')
+console.log(await funValue('btc_ma', '2020-01-01T08:00:00'))
+// => { time: '2020-01-01T08:00:00', param: 7210.12 }
+```
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-data-tdprovide/global.html).
