@@ -4,10 +4,12 @@ import path from 'path'
 import WDataTdprovide from '../src/WDataTdprovide.mjs'
 
 
-//規格對應(R-01, 列舉層數): 資料夾內之 `${key}.json` 皆平放於 fdOhlc、fdParam 下(讀檔路徑為 `${fd}/${key}.json`), 兩處列舉皆只列第1層, 子資料夾內之檔不是序列
-//  S1. getKeysParam(src/WDataTdprovide.mjs, fdParam之列舉): 不回傳子資料夾(含更深層)內之檔之主檔名
-//  S2. getTimeSeriesFull(getVfpsJson, fdOhlc與fdParam之列舉): 只讀第1層之json, 子資料夾內之json不列入(窮舉時其key於 `${fd}/${key}.json` 找不到而拋 invalid key)
+//規格對應(R-01, 列舉層數): 資料夾內之 `${key}.json` 皆平放於 fdOhlc、fdParam 下(讀檔路徑為 `${fd}/${key}.json`), 列舉(getKeysJson, 兩者共用)只列第1層, 子資料夾內之檔不是序列
+//  S1. getKeysParam(fdParam之列舉): 不回傳子資料夾(含更深層)內之檔之主檔名
+//  S2. getTimeSeriesFull(fdOhlc與fdParam之列舉): 只讀第1層之json, 子資料夾內之json不列入
 //  wsemi 1.9.80起fsTreeFolder未給levelLimit即窮舉全部層級, 須明寫{ levelLimit: 1 }
+//  鑑別力: 序列檔須為 `${fd}/${key}.json` 之一般檔案才列入, 故子層之檔名若不與第1層同名, 窮舉時亦會被該判斷濾掉而看不出差別;
+//    唯有子層之檔與第1層之序列同名(sub/btc.json 對 btc.json)時, 窮舉才使 key 重複列入, 故夾具另放此二檔(各值與第1層者相異), 以此分辨第1層與窮舉
 
 //fixtures: 於 ./test/_tmp/WDataTdprovideLevel 內建立測試資料夾, 結束後清除
 let fdRoot = path.resolve('./test/_tmp/WDataTdprovideLevel')
@@ -31,6 +33,10 @@ let arrDeepO = [{ time: '2020-01-01T00:00:00', Open: 3.5, Close: 4.5 }]
 let arrNestedP = [{ time: '2020-01-01T00:00:00', param: 5.5 }]
 let arrDeepP = [{ time: '2020-01-01T00:00:00', param: 6.5 }]
 
+//子層中與第1層同名之序列(sub/btc.json 對 btc.json, sub/btc_ma.json 對 btc_ma.json), 內容與第1層者相異
+let arrSameO = [{ time: '2020-01-01T00:00:00', Open: 7.5, Close: 8.5 }]
+let arrSameP = [{ time: '2020-01-01T00:00:00', param: 9.5 }]
+
 let write = (fp, v) => {
     fs.mkdirSync(path.dirname(fp), { recursive: true })
     fs.writeFileSync(fp, JSON.stringify(v), 'utf8')
@@ -48,6 +54,10 @@ let buildFixtures = () => {
     write(path.resolve(fdOhlc, 'sub', 'deeper', 'deepO.json'), arrDeepO)
     write(path.resolve(fdParam, 'sub', 'nestedP.json'), arrNestedP)
     write(path.resolve(fdParam, 'sub', 'deeper', 'deepP.json'), arrDeepP)
+
+    //子層中與第1層同名者
+    write(path.resolve(fdOhlc, 'sub', 'btc.json'), arrSameO)
+    write(path.resolve(fdParam, 'sub', 'btc_ma.json'), arrSameP)
 }
 
 let clearFixtures = () => {
@@ -78,13 +88,16 @@ describe('WDataTdprovide (listing level)', function() {
         assert.ok(!keys.includes('nestedP'), 'nested file nestedP must not be listed')
         assert.ok(!keys.includes('deepP'), 'deeper nested file deepP must not be listed')
         assert.ok(!keys.includes('deeper'), 'deeper folder must not be listed')
+
+        //S1: 子層有同名檔(sub/btc_ma.json)時, 第1層之 btc_ma 仍只列一次
+        assert.deepStrictEqual(keys, ['btc_ma'])
     })
 
     it('getTimeSeriesFull 只讀兩資料夾第1層之 json: 子資料夾內之 json 不列入, 且不因其而拋錯', async function() {
         let wdt = WDataTdprovide(fdOhlc, fdParam)
         let vs = await wdt.getTimeSeriesFull()
 
-        //S2
+        //S2: 子層有同名檔(sub/btc.json、sub/btc_ma.json)時, 各只列一次且內容為第1層者
         assert.deepStrictEqual(vs, [
             { type: 'ohlc', key: 'btc', arr: arrOhlcBtc },
             { type: 'param', key: 'btc_ma', arr: arrParamBtcMa },

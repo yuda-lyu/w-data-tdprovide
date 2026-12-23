@@ -7,12 +7,12 @@ import WDataTdprovide from '../src/WDataTdprovide.mjs'
 //規格來源: src/WDataTdprovide.mjs
 //  WDataTdprovide(fdOhlc, fdParam) 為資料提供器工廠, 讀取兩資料夾內之 `${key}.json` 時間序列(各為 [{time,...}] 陣列)
 //  getKeysParam: 列舉 fdParam 內檔案之主檔名為 keys
-//  getTimeSeries(key): 依 key 讀取序列, 先找 fdParam 再找 fdOhlc, 皆無則 throw `invalid key[${key}]`; 讀到非有效陣列則 throw `fp[${fp}] no data`; 首次讀取後快取
+//  getTimeSeries(key): 依 key 讀取序列, 先找 fdParam 再找 fdOhlc, 皆無則 throw `invalid key: must be an existing time series`; 讀到非有效陣列則 throw `time series file has no data`(訊息為固定詞彙, 不含 key 與路徑); 首次讀取後快取
 //  getTimeSeriesByTimeRange(key, timeStart, timeEnd): 依 time 欄位過濾(含頭含尾)
 //  getTimeSeriesFull: 列舉兩資料夾全部 json, 回傳 [{type:'ohlc'|'param', key, arr}], ohlc 在前
 //  getTimeSeriesFullByTimeRange(timeStart, timeEnd): timeStart/timeEnd 須為秒時間字串否則 throw;
 //    資料可用起始時間 ts 取各 ohlc 序列首筆 time 之最大值(僅 ohlc 能判斷起始), 結束時間 te 取全部序列末筆 time 之最小值;
-//    timeStart < ts 或 timeEnd > te 時 throw; 通過則回傳各序列過濾後之 [{key, arr}]
+//    timeStart < ts 或 timeEnd > te 時 throw(固定訊息 `invalid timeStart: must be >= timeStartData` 與 `invalid timeEnd: must be <= timeEndData`); 通過則回傳各序列過濾後之 [{key, arr}]
 //  buildGetTimeSeriesByTimeRange(timeStart, timeEnd): 回傳 async fun(key), 查無資料時 throw
 //  buildGetTimeValueByTimeRange(timeStart, timeEnd): 回傳 async fun(key, time), 查無資料時 throw
 
@@ -94,17 +94,17 @@ describe('WDataTdprovide', function() {
             assert.strictEqual(a1, a2)
         })
 
-        it('key 不存在時 throw invalid key', async function() {
+        it('key 不存在時 throw invalid key(固定訊息, 不含 key)', async function() {
             let wdt = WDataTdprovide(fdOhlc, fdParam)
-            await assert.rejects(wdt.getTimeSeries('nope'), { message: `invalid key[nope]` })
+            await assert.rejects(wdt.getTimeSeries('nope'), { message: `invalid key: must be an existing time series` })
         })
 
-        it('檔案存在但非有效陣列時 throw no data', async function() {
+        it('檔案存在但非有效陣列時 throw no data(固定訊息, 不含路徑)', async function() {
             let fpEmpty = path.resolve(fdParam, 'empty.json')
             fs.writeFileSync(fpEmpty, JSON.stringify([]), 'utf8')
             try {
                 let wdt = WDataTdprovide(fdOhlc, fdParam)
-                await assert.rejects(wdt.getTimeSeries('empty'), { message: `fp[${fpEmpty}] no data` })
+                await assert.rejects(wdt.getTimeSeries('empty'), { message: `time series file has no data` })
             }
             finally {
                 fs.rmSync(fpEmpty, { force: true })
@@ -166,7 +166,7 @@ describe('WDataTdprovide', function() {
             let wdt = WDataTdprovide(fdOhlc, fdParam)
             await assert.rejects(
                 wdt.getTimeSeriesFullByTimeRange('2019-12-31T00:00:00', '2020-01-02T04:00:00'),
-                { message: `timeStart[2019-12-31T00:00:00] < timeStartData[2020-01-01T00:00:00]` },
+                { message: `invalid timeStart: must be >= timeStartData` },
             )
         })
 
@@ -174,7 +174,7 @@ describe('WDataTdprovide', function() {
             let wdt = WDataTdprovide(fdOhlc, fdParam)
             await assert.rejects(
                 wdt.getTimeSeriesFullByTimeRange('2020-01-01T00:00:00', '2020-01-03T00:00:00'),
-                { message: `timeEnd[2020-01-03T00:00:00] > timeEndData[2020-01-02T04:00:00]` },
+                { message: `invalid timeEnd: must be <= timeEndData` },
             )
         })
 
@@ -182,7 +182,7 @@ describe('WDataTdprovide', function() {
             let wdt = WDataTdprovide(fdOhlc, fdParam)
             await assert.rejects(
                 wdt.getTimeSeriesFullByTimeRange('2020-01-01', '2020-01-02T04:00:00'),
-                { message: `invalid timeStart` },
+                { message: `invalid timeStart: must be a time string YYYY-MM-DDTHH:mm:ss` },
             )
         })
 
@@ -190,7 +190,7 @@ describe('WDataTdprovide', function() {
             let wdt = WDataTdprovide(fdOhlc, fdParam)
             await assert.rejects(
                 wdt.getTimeSeriesFullByTimeRange('2020-01-01T00:00:00', ''),
-                { message: `invalid timeEnd` },
+                { message: `invalid timeEnd: must be a time string YYYY-MM-DDTHH:mm:ss` },
             )
         })
 
@@ -208,7 +208,7 @@ describe('WDataTdprovide', function() {
         it('fun(key) 查無資料時 throw', async function() {
             let wdt = WDataTdprovide(fdOhlc, fdParam)
             let fun = await wdt.buildGetTimeSeriesByTimeRange('2020-01-01T20:00:00', '2020-01-02T04:00:00')
-            await assert.rejects(fun('nope'), { message: `can not get series by key[nope] bewteen timeStart[2020-01-01T20:00:00] and timeEnd[2020-01-02T04:00:00]` })
+            await assert.rejects(fun('nope'), { message: `can not get series by key between timeStart and timeEnd` })
         })
 
     })
@@ -225,7 +225,7 @@ describe('WDataTdprovide', function() {
         it('fun(key, time) 查無資料時 throw', async function() {
             let wdt = WDataTdprovide(fdOhlc, fdParam)
             let fun = await wdt.buildGetTimeValueByTimeRange('2020-01-01T20:00:00', '2020-01-02T04:00:00')
-            await assert.rejects(fun('btc_ma', '2020-01-01T00:00:00'), { message: `can not get value by key[btc_ma] and time[2020-01-01T00:00:00] bewteen timeStart[2020-01-01T20:00:00] and timeEnd[2020-01-02T04:00:00]` })
+            await assert.rejects(fun('btc_ma', '2020-01-01T00:00:00'), { message: `can not get value by key and time between timeStart and timeEnd` })
         })
 
     })

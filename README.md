@@ -155,5 +155,24 @@ console.log(await funValue('btc_ma', '2020-01-01T08:00:00'))
 // => { time: '2020-01-01T08:00:00', param: 7210.12 }
 ```
 
+## Breaking changes
+晚於 1.0.88 之版本起(輸入檢查與錯誤訊息整理):
+- **`key` 須為單一檔名**(wsemi `isFileName`: 非空字串, 不為 `.` 與 `..`, 不含 `/`、`\` 與 NUL 字元, Windows 下另不含冒號等檔名不允許之字元; 數字與 BigInt 亦拒收, 先前會轉為字串): 不符者 reject, 訊息為 `invalid key: must be a single file name`. 先前 `getTimeSeries('../x')` 之類 key 可讀到兩資料夾之外之 `.json`; 合法 key(含點、底線、空白)不受影響.
+- **序列檔之認定**: 僅第 1 層、一般檔案(指向一般檔案之連結亦算)、副檔名為 `json` 者. `getKeysParam` 與 `getTimeSeriesFull` 不再列入子資料夾(含名為 `x.json` 之資料夾, 先前會使 `getTimeSeriesFull` 拋錯)、其他副檔名(含大寫 `.JSON`)之檔與懸空連結; `getKeysParam` 先前列出子資料夾名.
+- **`getTimeSeriesByTimeRange` 之 `timeStart`、`timeEnd` 須為秒時間字串**(格式 `YYYY-MM-DDTHH:mm:ss`): 未給或無效改為 reject(`invalid timeStart: must be a time string YYYY-MM-DDTHH:mm:ss` 或 `invalid timeEnd: …`), 先前靜默回傳 `[]`; 與 `getTimeSeriesFullByTimeRange`、`buildGet*` 之檢查一致, 後二者之訊息亦由 `invalid timeStart` 改為此形式.
+- **兩資料夾有同名序列時各依自己之資料夾讀取**: `getTimeSeriesFull` 與其衍生函數之 `ohlc` 項先前誤為 `param` 資料夾之內容, 現為 `ohlc` 資料夾之內容; `getTimeSeries(key)` 與 `buildGetTimeSeriesByTimeRange` 之 `fun(key)` 仍以 `param` 優先.
+- **快取改用 `Map`**: `getTimeSeries('toString')` 等與原型鏈同名之 key 不再回傳函數(查無即 reject); 回傳之陣列為快取內同一個陣列參照, 呼叫端不得改動, 須改動請先複製.
+- **建構時檢查 `fdOhlc`、`fdParam`**: 須為非空且非純空白字串(含 NUL 字元者亦拒), 否則同步拋 `invalid fdOhlc: must be a non-empty string` 等(名稱為 `fdParam` 時同); 先前 `''` 被解析為目前工作目錄. 資料夾不存在時建構仍不拋, 列舉時才報.
+- **錯誤訊息改為固定詞彙且不再輸出 console**: 不含 key、時間、路徑與資料, 需要之原因改放錯誤物件之屬性(`err.key`、`err.time`、`err.timeStart`、`err.timeEnd`、`err.timeStartData`、`err.timeEndData`). 依舊訊息文字比對者須改寫:
+
+| 情形 | 舊訊息 | 新訊息 |
+|---|---|---|
+| 查無 key | `invalid key[${key}]`(另以 console 輸出兩資料夾之完整路徑) | `invalid key: must be an existing time series`(`err.key`) |
+| 序列檔無有效資料 | `fp[${fp}] no data` | `time series file has no data`(`err.key`) |
+| `timeStart` 早於資料起始 | `timeStart[…] < timeStartData[…]` | `invalid timeStart: must be >= timeStartData`(`err.timeStart`、`err.timeStartData`) |
+| `timeEnd` 晚於資料結束 | `timeEnd[…] > timeEndData[…]` | `invalid timeEnd: must be <= timeEndData`(`err.timeEnd`、`err.timeEndData`) |
+| `buildGetTimeSeriesByTimeRange` 之 `fun(key)` 查無 | `can not get series by key[…] bewteen timeStart[…] and timeEnd[…]` | `can not get series by key between timeStart and timeEnd`(`err.key`) |
+| `buildGetTimeValueByTimeRange` 之 `fun(key, time)` 查無 | `can not get value by key[…] and time[…] bewteen timeStart[…] and timeEnd[…]` | `can not get value by key and time between timeStart and timeEnd`(`err.key`、`err.time`) |
+
 ## Documentation
 To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-data-tdprovide/global.html).
