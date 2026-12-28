@@ -45,24 +45,29 @@
     
     <section>
         <article>
-            <pre class="prettyprint source linenums"><code>import path from 'path'
+            <pre class="prettyprint source linenums"><code>import fs from 'fs'
+import path from 'path'
 import each from 'lodash-es/each.js'
+import every from 'lodash-es/every.js'
 import filter from 'lodash-es/filter.js'
 import first from 'lodash-es/first.js'
 import get from 'lodash-es/get.js'
 import last from 'lodash-es/last.js'
 import size from 'lodash-es/size.js'
 import chkPath from 'wsemi/src/chkPath.mjs'
-import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsReadJson from 'wsemi/src/fsReadJson.mjs'
+import fsRealPath from 'wsemi/src/fsRealPath.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
 import getFileNameExt from 'wsemi/src/getFileNameExt.mjs'
 import getFileTrueName from 'wsemi/src/getFileTrueName.mjs'
 import isFileName from 'wsemi/src/isFileName.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
-import iseobj from 'wsemi/src/iseobj.mjs'
+import isestr from 'wsemi/src/isestr.mjs'
 import istime from 'wsemi/src/istime.mjs'
-import pmSeries from 'wsemi/src/pmSeries.mjs'
+
+
+//CODES_MISSING, 取檔案狀態得此類錯誤碼者為不存在: ENOENT(不存在, 含懸空連結)、ENOTDIR(上層不是資料夾)、ELOOP(互相指向之連結)、ENAMETOOLONG(名稱過長, 不可能存在); 其餘(無權限、被占用等)為取不到狀態
+let CODES_MISSING = ['ENOENT', 'ENOTDIR', 'ELOOP', 'ENAMETOOLONG']
 
 
 /**
@@ -70,18 +75,24 @@ import pmSeries from 'wsemi/src/pmSeries.mjs'
  *
  * 讀取兩資料夾內以`${key}.json`儲存之時間序列，各檔案為[{time,...}]陣列，time為秒時間字串(格式'YYYY-MM-DDTHH:mm:ss')且由小至大排序
  *
- * 序列檔之認定：位於資料夾第1層、為一般檔案(連結指向一般檔案者亦算)、副檔名為json；子資料夾與其內之檔、其他副檔名之檔、資料夾與懸空連結皆不是序列，不被列舉亦不被讀取
+ * 序列檔之認定：位於資料夾第1層、為一般檔案(連結指向一般檔案者亦算)、副檔名為json(小寫)、主檔名符合下述key之規則；子資料夾與其內之檔、其他副檔名(含大寫之JSON)之檔、資料夾與懸空連結皆不是序列，不被列舉亦不被讀取；列舉與讀取共用同一判定，key須與檔名(不含副檔名)完全相同，於不分大小寫之檔案系統亦區分大小寫
  *
- * key須為單一檔名(以wsemi之isFileName判定：非空字串，不為'.'與'..'，不含'/'、'\\'與NUL字元，Windows下另不含冒號等檔名不允許之字元)，否則reject，訊息為固定詞彙'invalid key: must be a single file name'，不會讀到資料夾之外之檔；只收字串，數字亦拒收
+ * 檔案或資料夾存在而取不到其狀態或內容(如無權限、被占用)時拋錯，不當成不存在，亦不回傳少列檔案之結果
  *
- * 所有錯誤訊息皆為固定詞彙，不含key、時間、路徑與資料，亦不輸出console；需要知道原因者讀錯誤物件之屬性：查無key與序列檔無資料之err.key(key字串)，查無資料之單點或序列查詢函數之err.key與err.time，時間範圍超出資料時，訊息為'invalid timeStart: must be >= timeStartData'或'invalid timeEnd: must be &lt;= timeEndData'(其中timeStartData與timeEndData為名稱而非值)，err.timeStart或err.timeEnd為呼叫端給予之時間，err.timeStartData或err.timeEndData為資料之起始或結束時間
+ * key須為單一檔名(以wsemi之isFileName判定，各平台皆套Windows之嚴格規則：非空字串，不為'.'與'..'，不含'/'、'\\'、冒號、&lt; > " | ? *與控制字元，尾端不為點或空白，不為con、nul、com1等Windows保留名稱)，否則reject，訊息為固定詞彙'invalid key: must be a single file name'，不會讀到資料夾之外之檔；只收字串，數字亦拒收
+ *
+ * 所有錯誤訊息皆為固定詞彙，不含key、時間、路徑與資料，亦不輸出console；需要知道原因者讀錯誤物件之屬性：查無key與序列檔無資料之err.key(key字串)，取不到序列檔之狀態，或getTimeSeries核對檔名時讀不到資料夾內容(訊息皆為'can not access time series file')之err.key與err.code(系統錯誤碼，如'EACCES')，列舉時讀不到資料夾(訊息為'operation failed (code EACCES)'之形式)之err.code，查無資料之單點或序列查詢函數之err.key與err.time，時間範圍超出資料時，訊息為'invalid timeStart: must be >= timeStartData'或'invalid timeEnd: must be &lt;= timeEndData'(其中timeStartData與timeEndData為名稱而非值)，err.timeStart或err.timeEnd為呼叫端給予之時間，err.timeStartData或err.timeEndData為資料之起始或結束時間
+ *
+ * 序列檔之內容須為非空陣列，各元素須為含time(非空字串，不檢查其格式)之物件，否則視為無有效資料，訊息為'time series file has no data'
  *
  * 讀取後以Map快取，同一序列重複讀取只讀檔一次，且同名序列於兩資料夾各自快取；回傳之陣列為快取內同一個陣列參照，呼叫端不得改動(增刪或修改其元素)，須改動請先複製
  *
+ * getTimeSeriesFullByTimeRange與buildGetTimeSeriesByTimeRange、buildGetTimeValueByTimeRange所用之各時間範圍過濾結果亦快取，同一範圍回傳同一參照；每個不同之範圍各留一份且不自動淘汰，占用之記憶體隨查詢過之範圍數增加，以大量不同範圍查詢者(如滑動視窗)可適時呼叫clear清除
+ *
  * @class
- * @param {String} fdOhlc 輸入儲存K線(ohlc)序列資料夾字串，須為非空且非純空白字串，否則同步拋出Error(訊息為'invalid fdOhlc: must be a non-empty string'或'invalid fdOhlc: must be a non-blank string'等，不含輸入值)；資料夾不存在時建構不拋錯，列舉(getKeysParam、getTimeSeriesFull)時才拋出Error('invalid fd: must be an existing folder')
+ * @param {String} fdOhlc 輸入儲存K線(ohlc)序列資料夾字串，可為指向資料夾之連結，相對路徑於建構時依當時之工作目錄解析，須為非空且非純空白字串，否則同步拋出Error(訊息為'invalid fdOhlc: must be a non-empty string'或'invalid fdOhlc: must be a non-blank string'等，不含輸入值)；資料夾不存在時建構不拋錯，列舉(getKeysParam、getTimeSeriesFull)時才拋出Error('invalid fd: must be an existing folder')
  * @param {String} fdParam 輸入儲存指標參數序列資料夾字串，規則同fdOhlc(訊息之名稱為fdParam)
- * @returns {Object} 回傳數據提供器物件，提供getKeysParam列舉fdParam內keys函數(僅列第1層之json序列檔)，getTimeSeries(key)讀取序列函數(先找fdParam再找fdOhlc，同名時回傳fdParam者，讀取後快取，key不合或查無key時reject)，getTimeSeriesByTimeRange(key,timeStart,timeEnd)依time過濾(含頭含尾)函數(timeStart與timeEnd須為秒時間字串，否則reject)，getTimeSeriesFull讀取兩資料夾全部序列函數(回傳[{type,key,arr}]，type為'ohlc'或'param'，各依自己之資料夾讀取，兩資料夾有同名序列時各列一項、內容各為自己資料夾之資料)，getTimeSeriesFullByTimeRange(timeStart,timeEnd)依時間範圍過濾全部序列函數(timeStart不可早於資料起始時間，由各ohlc序列首筆判斷；timeEnd不可晚於資料結束時間，由全部序列末筆判斷；否則reject)，buildGetTimeSeriesByTimeRange(timeStart,timeEnd)建立序列查詢函數fun(key)(同名序列回傳後列者，即param)，buildGetTimeValueByTimeRange(timeStart,timeEnd)建立單點查詢函數fun(key,time)，後兩者查無資料時reject
+ * @returns {Object} 回傳數據提供器物件，提供getKeysParam列舉fdParam內keys函數(僅列第1層之json序列檔)，getTimeSeries(key)讀取序列函數(先找fdParam再找fdOhlc，同名時回傳fdParam者，讀取後快取，key不合或查無key時reject)，getTimeSeriesByTimeRange(key,timeStart,timeEnd)依time過濾(含頭含尾)函數(timeStart與timeEnd須為秒時間字串，否則reject)，getTimeSeriesFull讀取兩資料夾全部序列函數(回傳[{type,key,arr}]，type為'ohlc'或'param'，各依自己之資料夾讀取，兩資料夾有同名序列時各列一項、內容各為自己資料夾之資料)，getTimeSeriesFullByTimeRange(timeStart,timeEnd)依時間範圍過濾全部序列函數(timeStart不可早於資料起始時間，由各ohlc序列首筆判斷；timeEnd不可晚於資料結束時間，由全部序列末筆判斷；否則reject)，buildGetTimeSeriesByTimeRange(timeStart,timeEnd)建立序列查詢函數fun(key)(同名序列回傳後列者，即param)，buildGetTimeValueByTimeRange(timeStart,timeEnd)建立單點查詢函數fun(key,time)，後兩者查無資料時reject，clear清除全部快取函數(之後之查詢重新列舉與讀檔，先前已回傳之陣列與已建立之查詢函數不受影響)
  * @example
  *
  * import fs from 'fs'
@@ -173,25 +184,61 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         throw new Error(msgParam)
     }
 
-    //fds, 兩資料夾(type為'ohlc'或'param'); 以Map查表而不以三元運算子預設為ohlc, type不是此二者時取不到資料夾即throw, 不靜默讀到另一個資料夾
-    let fds = new Map([['ohlc', fdOhlc], ['param', fdParam]])
+    //fds, 兩資料夾(type為'ohlc'或'param')之絕對路徑, 相對路徑於建構時即解析, 之後變更工作目錄不影響; 以Map查表而不以三元運算子預設為ohlc, type不是此二者時取不到資料夾即throw, 不靜默讀到另一個資料夾
+    let fds = new Map([['ohlc', path.resolve(fdOhlc)], ['param', path.resolve(fdParam)]])
 
     //getFp, 序列檔路徑(type為'param'或'ohlc'), 讀檔路徑一律為`${fd}/${key}.json`, key須已通過toKey
     let getFp = (type, key) => {
         return path.resolve(fds.get(type), `${key}.json`)
     }
 
-    //isSeriesFile, 是否為序列檔, 須為一般檔案(連結指向一般檔案者亦算, 資料夾與懸空連結不算)
-    let isSeriesFile = (fp) => {
-        return fsIsFile(fp, { followLink: true })
-    }
-
-    //toKey, key須為字串(isFileName亦收數字, 故另判)且為單一檔名(wsemi isFileName, 擋下'..'、'a/b'、'a\\b'、磁碟機代號等跳出資料夾之寫法), 否則回傳null
+    //toKey, key須為字串(isFileName亦收數字, 故另判)且為單一檔名(wsemi isFileName, 擋下'..'、'a/b'、'a\\b'、磁碟機代號等跳出資料夾之寫法; 固定套Windows之嚴格規則而不依執行平台, 同一key於各平台之結果相同), 否則回傳null
     let toKey = (key) => {
-        if (typeof key !== 'string' || !isFileName(key)) {
+        if (typeof key !== 'string' || !isFileName(key, { platform: 'win32', win32Strict: true })) {
             return null
         }
         return key
+    }
+
+    //genErrAccess, 取不到檔案狀態或資料夾內容之錯誤, 訊息為固定詞彙, 系統錯誤碼放code
+    let genErrAccess = (err, key) => {
+        let e = new Error('can not access time series file')
+        e.key = key
+        e.code = get(err, 'code')
+        return e
+    }
+
+    //isFile, 序列檔路徑是否為一般檔案(連結指向一般檔案者亦算, 資料夾與懸空連結不算); 不存在者回傳false, 取不到狀態者throw, 不當成不存在(否則列舉會少列檔案, 讀取會改用另一資料夾之同名序列)
+    let isFile = (type, key) => {
+        try {
+            return fs.statSync(getFp(type, key)).isFile()
+        }
+        catch (err) {
+            if (CODES_MISSING.includes(get(err, 'code'))) {
+                return false
+            }
+            throw genErrAccess(err, key)
+        }
+    }
+
+    //isSeries, 資料夾(type為'param'或'ohlc')內名稱為name之項目是否為序列檔: 副檔名為json、主檔名可作為key(例如檔名為'.json'時主檔名為空字串, 不可)、且為一般檔案; 列舉與讀取共用此一判定
+    let isSeries = (type, name) => {
+        let key = getFileTrueName(name)
+        return getFileNameExt(name) === 'json' &amp;&amp; toKey(key) !== null &amp;&amp; isFile(type, key)
+    }
+
+    //hasSeries, 資料夾(type為'param'或'ohlc')內是否有key之序列檔, key須已通過toKey; 不分大小寫之檔案系統以其他大小寫亦取得到檔案狀態(如'x.json'對'X.JSON'), 故另核對資料夾內確有完全相同之檔名
+    let hasSeries = (type, key) => {
+        let name = path.basename(getFp(type, key))
+        if (!isSeries(type, name)) {
+            return false
+        }
+        try {
+            return fs.readdirSync(fds.get(type)).includes(name)
+        }
+        catch (err) {
+            throw genErrAccess(err, key)
+        }
     }
 
     //chkKey, 回傳通過檢測之key字串, 否則throw
@@ -213,15 +260,15 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         }
     }
 
-    //getKeysJson, 列舉指定資料夾(type為'param'或'ohlc')內序列檔之keys, 序列檔皆平放於資料夾下僅列舉第1層(wsemi 1.9.80起第2參數為opt, 未給levelLimit則窮舉全部層級), 副檔名須為json, 且須為一般檔案(子資料夾、資料夾、懸空連結與非序列之檔不列入)
+    //getKeysJson, 列舉指定資料夾(type為'param'或'ohlc')內序列檔之keys, 序列檔皆平放於資料夾下僅列舉第1層(wsemi 1.9.80起第2參數為opt, 未給levelLimit則窮舉全部層級)
     let getKeysJson = (type) => {
-        let vfps = fsTreeFolder(fds.get(type), { levelLimit: 1 })
+        let fd = fds.get(type)
+        //fsTreeFolder不跟進本身為連結之資料夾, 故先取實際位置; 無法取得(null)時以原路徑列舉, 由其回報原因
+        let vfps = fsTreeFolder(fsRealPath(fd) || fd, { levelLimit: 1 })
         let keys = []
         each(vfps, (v) => {
-            let key = getFileTrueName(v.name)
-            //副檔名須為json; key須可通過toKey(例如檔名為'.json'時key為空字串, 無法以getTimeSeries讀取); 以讀檔路徑確認為一般檔案
-            if (getFileNameExt(v.name) === 'json' &amp;&amp; toKey(key) !== null &amp;&amp; isSeriesFile(getFp(type, key))) {
-                keys.push(key)
+            if (isSeries(type, v.name)) {
+                keys.push(getFileTrueName(v.name))
             }
         })
         return keys
@@ -246,8 +293,8 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         //arr
         let arr = get(fsReadJson(getFp(type, key)), 'success')
 
-        //check
-        if (!isearr(arr)) {
+        //check, 須為非空陣列, 且各元素須含time(非空字串; 不檢查其格式)
+        if (!isearr(arr) || !every(arr, (m) => isestr(get(m, 'time')))) {
             let err = new Error('time series file has no data')
             err.key = key
             throw err
@@ -271,10 +318,10 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
 
         //type
         let type = ''
-        if (isSeriesFile(getFp('param', k))) {
+        if (hasSeries('param', k)) {
             type = 'param'
         }
-        else if (isSeriesFile(getFp('ohlc', k))) {
+        else if (hasSeries('ohlc', k)) {
             type = 'ohlc'
         }
         else {
@@ -307,8 +354,9 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         return arr
     }
 
+    //getFull, 讀取兩資料夾全部序列並快取; 全程同步, 使同時呼叫者取得同一結果而不重複列舉
     let vsFull = []
-    let getTimeSeriesFull = async() => {
+    let getFull = () => {
 
         if (size(vsFull) > 0) {
             return vsFull
@@ -317,23 +365,13 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         let vs = []
 
         //各依自己之資料夾讀取, 兩資料夾有同名序列時各為自己資料夾之資料
-        let keysOhlc = getKeysJson('ohlc')
-        await pmSeries(keysOhlc, async (key) => {
-            let arr = readSeries('ohlc', key)
-            vs.push({
-                type: 'ohlc',
-                key,
-                arr,
-            })
-        })
-
-        let keysParam = getKeysJson('param')
-        await pmSeries(keysParam, async (key) => {
-            let arr = readSeries('param', key)
-            vs.push({
-                type: 'param',
-                key,
-                arr,
+        each(['ohlc', 'param'], (type) => {
+            each(getKeysJson(type), (key) => {
+                vs.push({
+                    type,
+                    key,
+                    arr: readSeries(type, key),
+                })
             })
         })
 
@@ -342,18 +380,24 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         return vs
     }
 
+    let getTimeSeriesFull = async() => {
+        return getFull()
+    }
+
+    //kpVst, 各時間範圍之結果快取, 每個不同之範圍各留一份, 不自動淘汰(同一範圍須回傳同一參照), 以clear清除
     let kpVst = new Map()
     let getTimeSeriesFullByTimeRange = async(timeStart, timeEnd) => {
 
         chkTimeRange(timeStart, timeEnd)
 
+        //t, 兩時間皆已通過istime而為固定長度, 不同範圍不會組成同一鍵
         let t = `${timeStart}:${timeEnd}`
 
         if (kpVst.has(t)) {
             return kpVst.get(t)
         }
 
-        let vs = await getTimeSeriesFull()
+        let vs = getFull()
 
         let ts = '1000-01-01T00:00:00'
         let te = '9999-01-01T00:00:00'
@@ -432,29 +476,38 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
 
         let vs = await getTimeSeriesFullByTimeRange(timeStart, timeEnd)
 
+        //kpt, 以key與time分層之查表(不拼接為單一字串, 否則不同之key與time可組成同一鍵); 兩資料夾有同名序列時併為一份, 同一時間以後列者(param)為準
         let kpt = new Map()
         each(vs, (v) => {
+            if (!kpt.has(v.key)) {
+                kpt.set(v.key, new Map())
+            }
+            let kpTime = kpt.get(v.key)
             each(v.arr, (d) => {
-                let keyTime = `${v.key}_${d.time}`
-                // console.log('keyTime', keyTime, d)
-                kpt.set(keyTime, d)
+                kpTime.set(d.time, d)
             })
         })
-        // console.log('kpt', kpt)
 
         let fun = async(key, time) => {
-            let k = toKey(key)
-            let d = k === null ? null : kpt.get(`${k}_${time}`)
-            if (!iseobj(d)) {
+            let kpTime = kpt.get(toKey(key))
+            if (!kpTime || !kpTime.has(time)) {
                 let err = new Error('can not get value by key and time between timeStart and timeEnd')
                 err.key = key
                 err.time = time
                 throw err
             }
-            return d
+            return kpTime.get(time)
         }
 
         return fun
+    }
+
+    //clear, 清除全部快取(已讀序列、全部序列與各時間範圍之結果), 之後之查詢重新列舉與讀檔; 先前已回傳之陣列與已建立之查詢函數不受影響
+    let clear = () => {
+        each([...kpSeries.values(), kp, kpVst], (m) => {
+            m.clear()
+        })
+        vsFull = []
     }
 
     let r = {
@@ -469,6 +522,8 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
 
         buildGetTimeSeriesByTimeRange,
         buildGetTimeValueByTimeRange,
+
+        clear,
 
     }
 
@@ -490,7 +545,7 @@ export default WDataTdprovide
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 07:01:00 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 16:03:23 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

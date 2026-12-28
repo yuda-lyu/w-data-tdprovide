@@ -76,16 +76,19 @@
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>ohlc與交易數據提供器</p>
 <p>讀取兩資料夾內以<code>${key}.json</code>儲存之時間序列，各檔案為[{time,...}]陣列，time為秒時間字串(格式'YYYY-MM-DDTHH:mm:ss')且由小至大排序</p>
-<p>序列檔之認定：位於資料夾第1層、為一般檔案(連結指向一般檔案者亦算)、副檔名為json；子資料夾與其內之檔、其他副檔名之檔、資料夾與懸空連結皆不是序列，不被列舉亦不被讀取</p>
-<p>key須為單一檔名(以wsemi之isFileName判定：非空字串，不為'.'與'..'，不含'/'、'\'與NUL字元，Windows下另不含冒號等檔名不允許之字元)，否則reject，訊息為固定詞彙'invalid key: must be a single file name'，不會讀到資料夾之外之檔；只收字串，數字亦拒收</p>
-<p>所有錯誤訊息皆為固定詞彙，不含key、時間、路徑與資料，亦不輸出console；需要知道原因者讀錯誤物件之屬性：查無key與序列檔無資料之err.key(key字串)，查無資料之單點或序列查詢函數之err.key與err.time，時間範圍超出資料時，訊息為'invalid timeStart: must be &gt;= timeStartData'或'invalid timeEnd: must be &lt;= timeEndData'(其中timeStartData與timeEndData為名稱而非值)，err.timeStart或err.timeEnd為呼叫端給予之時間，err.timeStartData或err.timeEndData為資料之起始或結束時間</p>
-<p>讀取後以Map快取，同一序列重複讀取只讀檔一次，且同名序列於兩資料夾各自快取；回傳之陣列為快取內同一個陣列參照，呼叫端不得改動(增刪或修改其元素)，須改動請先複製</p></li></ul></dd>
+<p>序列檔之認定：位於資料夾第1層、為一般檔案(連結指向一般檔案者亦算)、副檔名為json(小寫)、主檔名符合下述key之規則；子資料夾與其內之檔、其他副檔名(含大寫之JSON)之檔、資料夾與懸空連結皆不是序列，不被列舉亦不被讀取；列舉與讀取共用同一判定，key須與檔名(不含副檔名)完全相同，於不分大小寫之檔案系統亦區分大小寫</p>
+<p>檔案或資料夾存在而取不到其狀態或內容(如無權限、被占用)時拋錯，不當成不存在，亦不回傳少列檔案之結果</p>
+<p>key須為單一檔名(以wsemi之isFileName判定，各平台皆套Windows之嚴格規則：非空字串，不為'.'與'..'，不含'/'、'\'、冒號、&lt; &gt; &quot; | ? *與控制字元，尾端不為點或空白，不為con、nul、com1等Windows保留名稱)，否則reject，訊息為固定詞彙'invalid key: must be a single file name'，不會讀到資料夾之外之檔；只收字串，數字亦拒收</p>
+<p>所有錯誤訊息皆為固定詞彙，不含key、時間、路徑與資料，亦不輸出console；需要知道原因者讀錯誤物件之屬性：查無key與序列檔無資料之err.key(key字串)，取不到序列檔之狀態，或getTimeSeries核對檔名時讀不到資料夾內容(訊息皆為'can not access time series file')之err.key與err.code(系統錯誤碼，如'EACCES')，列舉時讀不到資料夾(訊息為'operation failed (code EACCES)'之形式)之err.code，查無資料之單點或序列查詢函數之err.key與err.time，時間範圍超出資料時，訊息為'invalid timeStart: must be &gt;= timeStartData'或'invalid timeEnd: must be &lt;= timeEndData'(其中timeStartData與timeEndData為名稱而非值)，err.timeStart或err.timeEnd為呼叫端給予之時間，err.timeStartData或err.timeEndData為資料之起始或結束時間</p>
+<p>序列檔之內容須為非空陣列，各元素須為含time(非空字串，不檢查其格式)之物件，否則視為無有效資料，訊息為'time series file has no data'</p>
+<p>讀取後以Map快取，同一序列重複讀取只讀檔一次，且同名序列於兩資料夾各自快取；回傳之陣列為快取內同一個陣列參照，呼叫端不得改動(增刪或修改其元素)，須改動請先複製</p>
+<p>getTimeSeriesFullByTimeRange與buildGetTimeSeriesByTimeRange、buildGetTimeValueByTimeRange所用之各時間範圍過濾結果亦快取，同一範圍回傳同一參照；每個不同之範圍各留一份且不自動淘汰，占用之記憶體隨查詢過之範圍數增加，以大量不同範圍查詢者(如滑動視窗)可適時呼叫clear清除</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WDataTdprovide.mjs.html">WDataTdprovide.mjs</a>, <a href="WDataTdprovide.mjs.html#line117">line 117</a>
+        <a href="WDataTdprovide.mjs.html">WDataTdprovide.mjs</a>, <a href="WDataTdprovide.mjs.html#line128">line 128</a>
     </li></ul></dd>
     
 
@@ -253,7 +256,7 @@ console.log('funValue:', d)
 
             
 
-            <td class="description last"><p>輸入儲存K線(ohlc)序列資料夾字串，須為非空且非純空白字串，否則同步拋出Error(訊息為'invalid fdOhlc: must be a non-empty string'或'invalid fdOhlc: must be a non-blank string'等，不含輸入值)；資料夾不存在時建構不拋錯，列舉(getKeysParam、getTimeSeriesFull)時才拋出Error('invalid fd: must be an existing folder')</p></td>
+            <td class="description last"><p>輸入儲存K線(ohlc)序列資料夾字串，可為指向資料夾之連結，相對路徑於建構時依當時之工作目錄解析，須為非空且非純空白字串，否則同步拋出Error(訊息為'invalid fdOhlc: must be a non-empty string'或'invalid fdOhlc: must be a non-blank string'等，不含輸入值)；資料夾不存在時建構不拋錯，列舉(getKeysParam、getTimeSeriesFull)時才拋出Error('invalid fd: must be an existing folder')</p></td>
         </tr>
 
     
@@ -303,7 +306,7 @@ console.log('funValue:', d)
 
         
 <div class="param-desc">
-    <p>回傳數據提供器物件，提供getKeysParam列舉fdParam內keys函數(僅列第1層之json序列檔)，getTimeSeries(key)讀取序列函數(先找fdParam再找fdOhlc，同名時回傳fdParam者，讀取後快取，key不合或查無key時reject)，getTimeSeriesByTimeRange(key,timeStart,timeEnd)依time過濾(含頭含尾)函數(timeStart與timeEnd須為秒時間字串，否則reject)，getTimeSeriesFull讀取兩資料夾全部序列函數(回傳[{type,key,arr}]，type為'ohlc'或'param'，各依自己之資料夾讀取，兩資料夾有同名序列時各列一項、內容各為自己資料夾之資料)，getTimeSeriesFullByTimeRange(timeStart,timeEnd)依時間範圍過濾全部序列函數(timeStart不可早於資料起始時間，由各ohlc序列首筆判斷；timeEnd不可晚於資料結束時間，由全部序列末筆判斷；否則reject)，buildGetTimeSeriesByTimeRange(timeStart,timeEnd)建立序列查詢函數fun(key)(同名序列回傳後列者，即param)，buildGetTimeValueByTimeRange(timeStart,timeEnd)建立單點查詢函數fun(key,time)，後兩者查無資料時reject</p>
+    <p>回傳數據提供器物件，提供getKeysParam列舉fdParam內keys函數(僅列第1層之json序列檔)，getTimeSeries(key)讀取序列函數(先找fdParam再找fdOhlc，同名時回傳fdParam者，讀取後快取，key不合或查無key時reject)，getTimeSeriesByTimeRange(key,timeStart,timeEnd)依time過濾(含頭含尾)函數(timeStart與timeEnd須為秒時間字串，否則reject)，getTimeSeriesFull讀取兩資料夾全部序列函數(回傳[{type,key,arr}]，type為'ohlc'或'param'，各依自己之資料夾讀取，兩資料夾有同名序列時各列一項、內容各為自己資料夾之資料)，getTimeSeriesFullByTimeRange(timeStart,timeEnd)依時間範圍過濾全部序列函數(timeStart不可早於資料起始時間，由各ohlc序列首筆判斷；timeEnd不可晚於資料結束時間，由全部序列末筆判斷；否則reject)，buildGetTimeSeriesByTimeRange(timeStart,timeEnd)建立序列查詢函數fun(key)(同名序列回傳後列者，即param)，buildGetTimeValueByTimeRange(timeStart,timeEnd)建立單點查詢函數fun(key,time)，後兩者查無資料時reject，clear清除全部快取函數(之後之查詢重新列舉與讀檔，先前已回傳之陣列與已建立之查詢函數不受影響)</p>
 </div>
 
 
@@ -362,7 +365,7 @@ console.log('funValue:', d)
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 07:01:00 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 16:03:23 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
