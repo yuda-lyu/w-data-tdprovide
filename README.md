@@ -156,11 +156,19 @@ console.log(await funValue('btc_ma', '2020-01-01T08:00:00'))
 ```
 
 ### 快取與記憶體
-- 已讀之序列與各時間範圍之過濾結果皆快取於該實例, 同一查詢回傳同一參照(含同時呼叫).
+- 已讀之序列、`getTimeSeriesFull` 之結果(含兩資料夾皆無序列時之空陣列)與各時間範圍之過濾結果皆快取於該實例, 同一查詢回傳同一參照(含同時呼叫).
+- 尚未讀取過之 key 以 `getTimeSeries` 查詢時依資料夾現況判定, 其間新增之檔不必呼叫 `clear` 即可查得; 資料夾未變動時各 key 共用一次列舉, 逐一查詢大量 key 之耗時與檔案數成正比.
 - 時間範圍之結果(`getTimeSeriesFullByTimeRange`、`buildGetTimeSeriesByTimeRange`、`buildGetTimeValueByTimeRange`)每個不同之範圍各留一份, 不自動淘汰, 占用之記憶體隨查詢過之範圍數增加.
 - 以大量不同範圍查詢(如滑動視窗)或序列檔已更新時, 呼叫 `wdt.clear()` 清除全部快取, 之後之查詢重新列舉與讀檔; 先前已回傳之陣列與已建立之查詢函數不受影響.
 
 ## Breaking changes
+晚於 1.0.92 之版本起(列舉與資料起訖之修正):
+- **兩資料夾皆無序列時, `getTimeSeriesFull` 之空結果亦快取**: 先前每次重新列舉並回傳不同之空陣列, 之後放入之檔不呼叫 `clear` 即會列出; 現與有序列時相同, 回傳同一參照且只列舉一次. 查詢後才放入序列檔者, 放入後請呼叫 `clear`.
+- **`fdOhlc`、`fdParam` 為連結而無權限取得其所指之資料夾時, 列舉之錯誤改變**: `getKeysParam`、`getTimeSeriesFull` 與各依時間範圍查詢全部序列之函數, 先前報 `invalid fd: must be an existing folder`, 現與 `getTimeSeries` 相同, 報 `can not access time series file` 並於 `err.code` 帶系統錯誤碼(對象為資料夾, 無 `err.key`). 以舊訊息判斷此情形者改讀 `err.code`; 連結所指不存在者照舊報 `invalid fd: must be an existing folder`.
+- **名稱大小寫不同之檔取不到狀態時, 不再影響該 key**: 先前於不分大小寫之檔案系統, `fdParam` 內只有 `BTC.JSON` 或 `Btc.json` 且無權限時, `getTimeSeries('btc')` 拋 `can not access time series file`; 現視為無此序列, 改查 `fdOhlc`, 皆無則以查無 reject. 使用端不須調整.
+- **檔名含 `\` 之檔(僅非 Windows 平台可有)不是序列**: 先前 `a\btc.json` 被當成 `btc`, 使既有之 `btc` 重複列入; 現不列入. 需要讀取者須將檔案改名.
+- **資料之起訖由序列取得, 不設固定界限**: 先前依時間範圍查詢全部序列之函數以 1000-01-01 與 9999-01-01 為界, 其外之資料被拒; 現可查詢. 無 ohlc 序列時不限 `timeStart`, 無任何序列時起訖皆不限而回傳空陣列(先前早於 1000 年或晚於 9999-01-01 者 reject). 使用端不須調整.
+
 晚於 1.0.91 之版本起(檔案存取與快取之修正):
 - **`key` 於各平台皆套 Windows 之嚴格檔名規則**: 先前依執行平台判定. 尾端為點或空白、Windows 保留名稱(`con`、`nul`、`com1` 等, 含加副檔名者)之 key 改為 reject(`invalid key: must be a single file name`), 非 Windows 平台另拒冒號與 `< > " | ? *`; 主檔名為此類之 `.json` 檔亦不再列入 `getKeysParam` 與 `getTimeSeriesFull`. 使用此類名稱者須將檔案改名.
 - **`key` 須與檔名完全相同(含大小寫)**: 先前於不分大小寫之檔案系統(Windows、macOS), `getTimeSeries('BTC')` 可讀到 `btc.json`, `getTimeSeries('x')` 可讀到 `x.JSON`; 現與列舉一致, 查無即 reject(`invalid key: must be an existing time series`). 請改用 `getKeysParam`、`getTimeSeriesFull` 所列之 key, 副檔名為大寫者改為小寫 `json`.

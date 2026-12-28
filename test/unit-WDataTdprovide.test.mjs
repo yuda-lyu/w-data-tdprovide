@@ -17,8 +17,8 @@ import WDataTdprovide from '../src/WDataTdprovide.mjs'
 //  buildGetTimeValueByTimeRange(timeStart, timeEnd): 回傳 async fun(key, time), 查無資料時 throw
 
 
-//fixtures: 於 ./test/tmp-unit-WDataTdprovide 內建立測試資料夾, 結束後清除
-let fdRoot = path.resolve('./test/tmp-unit-WDataTdprovide')
+//fixtures: 於 ./test/_tmp/WDataTdprovide 內建立測試資料夾, 結束後清除
+let fdRoot = path.resolve('./test/_tmp/WDataTdprovide')
 let fdOhlc = path.resolve(fdRoot, 'data-ohlc')
 let fdParam = path.resolve(fdRoot, 'data-param')
 
@@ -50,6 +50,10 @@ let buildFixtures = () => {
 
 let clearFixtures = () => {
     fs.rmSync(fdRoot, { recursive: true, force: true })
+    try {
+        fs.rmdirSync(path.resolve('./test/_tmp')) //僅於已無其他測試之中介資料夾時刪除
+    }
+    catch (err) {}
 }
 
 
