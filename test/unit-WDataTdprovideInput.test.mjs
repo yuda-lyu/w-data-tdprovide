@@ -186,10 +186,10 @@ describe('WDataTdprovide (input checks)', function() {
             '/outside',
             '\\outside',
             'x\u0000y',
+            'C:outside', //磁碟機代號與冒號: 固定套 Windows 規則, 各平台皆拒收
+            'C:',
+            'a:b',
         ]
-        if (process.platform === 'win32') {
-            keysEscape.push('C:outside', 'C:', 'a:b') //磁碟機代號與冒號: isFileName 於 Windows 規則下拒收
-        }
 
         keysEscape.forEach((k) => {
             let label = JSON.stringify(k)
@@ -586,18 +586,19 @@ describe('WDataTdprovide (input checks)', function() {
 
     describe('P5: getTimeSeriesByTimeRange 之起訖時間須為秒時間字串', function() {
 
-        let bad = [undefined, null, '', '2020-01-01', '2020-01-01 04:00:00', 5, {}, [], true]
+        //末 4 項依序為帶時差(±hh:mm 與 Z)、毫秒、不存在之日期
+        let bad = [undefined, null, '', '2020-01-01', '2020-01-01 04:00:00', 5, {}, [], true, '2020-01-01T04:00:00+08:00', '2020-01-01T04:00:00Z', '2020-01-01T04:00:00.000', '2020-02-30T00:00:00']
 
         bad.forEach((v, i) => {
 
-            it(`timeStart 為無效值(#${i} ${typeof v})時 reject invalid timeStart`, async function() {
+            it(`timeStart 為無效值(#${i} ${typeof v === 'string' ? JSON.stringify(v) : typeof v})時 reject invalid timeStart`, async function() {
                 let fx = mkFxBase('p5-start')
                 let wdt = WDataTdprovide(fx.fdOhlc, fx.fdParam)
                 let err = await getErr(() => wdt.getTimeSeriesByTimeRange('btc', v, T8))
                 assert.strictEqual(err.message, 'invalid timeStart: must be a time string YYYY-MM-DDTHH:mm:ss')
             })
 
-            it(`timeEnd 為無效值(#${i} ${typeof v})時 reject invalid timeEnd`, async function() {
+            it(`timeEnd 為無效值(#${i} ${typeof v === 'string' ? JSON.stringify(v) : typeof v})時 reject invalid timeEnd`, async function() {
                 let fx = mkFxBase('p5-end')
                 let wdt = WDataTdprovide(fx.fdOhlc, fx.fdParam)
                 let err = await getErr(() => wdt.getTimeSeriesByTimeRange('btc', T0, v))

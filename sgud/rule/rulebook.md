@@ -1,7 +1,7 @@
 # 規則帳本(rulebook)
 
 > 藍圖:以規則為單位記程式碼須長成什麼樣.現況(做到哪)見 `sgud/state/state.md`.規則狀態:已做／部分／未做.
-> 本帳本自 2026-11-26 建立(R-01);2026-12-22 輸入檢查與錯誤訊息整理(執行代號 td999)補入 R-02～R-08.
+> 本帳本自 2026-11-26 建立(R-01);2026-12-22 輸入檢查與錯誤訊息整理(執行代號 td999)補入 R-02～R-08;2026-12-28 檔案存取與快取之修正(執行代號 td1731)補入 R-09～R-11.
 > 盤點指令一律在套件根執行,並先濾掉註解行(`//`、`*` 起首):`git grep -hnE "<樣式>" -- src/WDataTdprovide.mjs | grep -vE "^[0-9]+:\s*(//|\*|/\*)"`(下列只寫 `<樣式>` 與期望命中數;行號隨改動會移動,以函數名為準).
 
 ## 索引
@@ -12,10 +12,13 @@
 | R-02 | `key` 須通過 `isFileName`(單一檔名)才可組成讀檔路徑;讀檔路徑只經 `getFp` 一處組成 | 已做 |
 | R-03 | 兩資料夾之同名序列各依自己之資料夾讀取;`getTimeSeries(key)` 之查找順序為 `param` 先、`ohlc` 後 | 已做 |
 | R-04 | 快取與查表一律用 `Map`,不以呼叫端給之鍵作純物件屬性 | 已做 |
-| R-05 | 序列檔之認定(第 1 層、一般檔案、副檔名 `json`)於列舉與讀取共用同一判準 | 已做 |
+| R-05 | 序列檔之認定(第 1 層、一般檔案、副檔名 `json`、檔名完全相同)於列舉與讀取共用同一判定;取不到狀態者拋錯 | 已做 |
 | R-06 | 凡接收 `timeStart`、`timeEnd` 之函數,於讀檔之前先以 `chkTimeRange` 檢測 | 已做 |
 | R-07 | 建構時 `fdOhlc`、`fdParam` 以 `chkPath(…, { nonBlank: true })` 檢測,不符即同步拋出 | 已做 |
 | R-08 | 錯誤訊息一律為固定詞彙(不回顯 key、時間、路徑與資料),原因放錯誤物件屬性;套件內不輸出 console | 已做 |
+| R-09 | 資料夾於建構時解析為絕對路徑;資料夾本身為連結者,列舉與讀取皆跟進 | 已做 |
+| R-10 | 序列檔之各元素須為含 `time`(非空字串)之物件,於讀檔時檢查 | 已做 |
+| R-11 | 同一實例之同一查詢回傳同一參照(含同時呼叫);快取不自動淘汰,以 `clear` 清除 | 已做 |
 
 ## R-01 wsemi 列舉函數須以設定物件明寫層數意圖
 
@@ -27,8 +30,8 @@
 **why**:省略第 2 參數之舊寫法於新版**靜默**由第 1 層變窮舉(無從以錯誤攔截),`fdOhlc`、`fdParam` 下若有子資料夾(備份夾、暫存夾),其內之 `.json` 會被當成序列:2026-12-22 以前使 `getKeysParam` 回傳不存在之 key、`getTimeSeriesFull` 讀不到而失敗;現行以 R-05 之讀檔路徑判斷濾掉不同名者,但與第 1 層同名者(如備份夾內之副本)窮舉時仍使 key 重複列入、同一序列被列兩次.
 
 **站點全集**(盤點樣式:`\b(fsTreeFolder|fsTreeFolderWithHash|fsGetFilesInFolder|fsGetFilesWithHashInFolder|fsGetFoldersInFolder)(Core)?\s*\(`;改用 `git grep -nE "<樣式>" -- src` 盤點,期望 1 處;根目錄範例與 README 另以 `-- g.mjs README.md` 盤點,期望 0 處)
-- `getKeysJson` 內 `fsTreeFolder(fds.get(type), { levelLimit: 1 })`(`getKeysParam`、`getTimeSeriesFull` 之 `fdOhlc`、`fdParam` 共用此一站):已套(第 1 層)
-- 共 1 站;根目錄範例 `g.mjs`、README、JSDoc 無此類呼叫
+- `getKeysJson` 內 `fsTreeFolder(fsRealPath(fd) || fd, { levelLimit: 1 })`(`getKeysParam`、`getTimeSeriesFull` 之 `fdOhlc`、`fdParam` 共用此一站):已套(第 1 層)
+- 共 1 站;根目錄範例 `g.mjs`、README、JSDoc 無此類呼叫.`hasSeries` 之 `fs.readdirSync` 只取第 1 層之名稱,不屬此類
 
 **判準**:盤點命中 1 處且第 2 參數為物件;`test/unit-WDataTdprovideLevel.test.mjs` 全綠;植入「改回舊式數字／省略／`levelLimit: 2`／`null`／`0`／空物件」皆須使 `unit-WDataTdprovideLevel` 之案轉紅.
 
@@ -37,21 +40,32 @@
 ## R-02 key 須為單一檔名,讀檔路徑只經一處組成
 
 **規則**
-1. 凡以呼叫端給之 `key` 讀檔或查表之函數(`getTimeSeries`、`getTimeSeriesByTimeRange`,以及 `buildGetTimeSeriesByTimeRange`、`buildGetTimeValueByTimeRange` 之 `fun(key)`),`key` 須先經 `toKey`(wsemi `isFileName`:非空字串、不為 `.`／`..`、不含 `/`、`\`、NUL,Windows 下另不含冒號等不允許字元;且須為字串,數字與 BigInt 亦拒收),不符即 `invalid key: must be a single file name`(`getTimeSeries`、`getTimeSeriesByTimeRange` reject;`fun(key)` 因查無而以其固定訊息 reject,不讀檔).
+1. 凡以呼叫端給之 `key` 讀檔或查表之函數(`getTimeSeries`、`getTimeSeriesByTimeRange`,以及 `buildGetTimeSeriesByTimeRange`、`buildGetTimeValueByTimeRange` 之 `fun(key)`),`key` 須先經 `toKey`(wsemi `isFileName`:非空字串、不為 `.`／`..`、不含 `/`、`\`、NUL;且須為字串,數字與 BigInt 亦拒收),不符即 `invalid key: must be a single file name`(`getTimeSeries`、`getTimeSeriesByTimeRange` reject;`fun(key)` 因查無而以其固定訊息 reject,不讀檔).
 2. 讀檔路徑一律由 `getFp(type, key)`(`path.resolve(fd, \`${key}.json\`)`)組成,不在他處自行組路徑;`key` 通過檢測後才進 `getFp`.檢測之值即使用之值(`toKey` 回傳之字串).
 3. 檢測先於時間檢測與任何檔案存取(先 key、再 `timeStart`／`timeEnd`、再查檔).
+4. `isFileName` 之設定固定為 `{ platform: 'win32', win32Strict: true }`:各平台皆套 Windows 之嚴格規則(另拒冒號、`< > " | ? *`、控制字元、尾端之點與空白、保留名稱),同一 key 於各平台之結果相同.依跨套件規格〈輸入參數之檢測機制〉之 S4(以外部值作為路徑之一段者,`platform` 固定給值).檢查對象為 key 本身,不是接上副檔名後之檔名.
+
+**同類套件之用法對照**(2026-12-28 盤點)
+
+| 套件 | 平台 | `win32Strict` | 檢查對象 |
+|---|---|---|---|
+| 本套件 `toKey` | 固定 win32 | 是 | key 本身 |
+| w-dwdata-binance `checkPathName` | 固定 win32 | 是 | 名稱本身 |
+| w-dwdata-ftp `getFpItem` | 依執行平台 | 是 | 主鍵值本身,副檔名於其後所接 |
+| w-dwdata-tweq `getFdItemNew` | 依執行平台 | 是 | 主鍵值本身 |
+| w-dwdata-builder `getFpItem`、w-dwdata-tweqmp、w-dwdata-tweqod | 依執行平台 | 否 | 名稱本身(w-dwdata-builder 為接上 `.json` 者) |
 
 **why**:`key` 直接拼進路徑時,`../outside`、`a/b`、`a\b`、磁碟機代號等可讀到兩資料夾之外之 `.json`.
 
 **站點全集**(盤點樣式與期望命中數)
 - `chkKey\(key\)`:2 處(`getTimeSeries`、`getTimeSeriesByTimeRange`)
-- `\btoKey\(key\)`:4 處(`chkKey` 本體、`getKeysJson` 之列舉、`buildGetTimeSeriesByTimeRange` 之 `fun`、`buildGetTimeValueByTimeRange` 之 `fun`)
-- `path\.(resolve|join)|\.json`:1 處(`getFp`)
+- `\btoKey\(key\)`:4 處(`chkKey` 本體、`isSeries`、`buildGetTimeSeriesByTimeRange` 之 `fun`、`buildGetTimeValueByTimeRange` 之 `fun`)
+- `path\.(resolve|join)|\.json`:2 處(`getFp`;`fds` 之建構為資料夾本身之解析,見 R-09)
 - `fsReadJson\(`:1 處(`readSeries`,其路徑來自 `getFp`)
 
-**判準**:上列盤點之命中數與站點全集相符;`test/unit-WDataTdprovideInput.test.mjs` 〈P1〉全綠;變異(移除 `chkKey`、`toKey` 改為恆通過、`getFp` 改為字串拼接)須使 〈P1〉轉紅.
+**判準**:上列盤點之命中數與站點全集相符;`test/unit-WDataTdprovideInput.test.mjs` 〈P1〉全綠;變異(移除 `chkKey`、`toKey` 改為恆通過、`getFp` 改為字串拼接、移除 `platform` 或 `win32Strict`)須使 〈P1〉或 〈Q7〉轉紅.
 
-**測試對照**:`unit-WDataTdprovideInput` 〈P1〉(33 案):`../outside`、`a/b`、`a\b`、磁碟機代號、`.`、`..`、空字串、NUL、非字串型別;每個入口各一案;檢查先後順序;合法 key(含點、底線、空白、數字字串)之釘住案;數字與 BigInt 之 key 於同名檔存在時亦拒收.
+**測試對照**:`unit-WDataTdprovideInput` 〈P1〉(33 案):`../outside`、`a/b`、`a\b`、磁碟機代號、`.`、`..`、空字串、NUL、非字串型別;每個入口各一案;檢查先後順序;合法 key(含點、底線、空白、數字字串)之釘住案;數字與 BigInt 之 key 於同名檔存在時亦拒收.`unit-WDataTdprovideAccess` 〈Q7〉(3 案):尾端點與空白、保留名稱、冒號等於執行平台為 `win32` 與 `linux`(替身)時皆拒收,主檔名為此類之檔不列舉.
 
 ## R-03 兩資料夾同名序列各依自己之資料夾讀取
 
@@ -63,7 +77,7 @@
 
 **why**:先前 `getTimeSeriesFull` 之 `ohlc` 項經 `getTimeSeries` 取得而得到 `param` 資料夾之內容(同名時);資料起始時間 `ts` 由 `ohlc` 序列首筆判斷,隨之錯位.
 
-**站點全集**:`readSeries\(`:3 處(`getTimeSeries` 一處依查找結果之 `type`,`getTimeSeriesFull` 之 `ohlc` 與 `param` 各一處);`type === 'param'`:0 處
+**站點全集**:`readSeries\(`:2 處(`getTimeSeries` 一處依查找結果之 `type`,`getFull` 一處依序以 `ohlc`、`param` 呼叫);`type === 'param'`:0 處
 
 **判準**:命中數相符;`unit-WDataTdprovideInput` 〈P2〉全綠(含同名時 `ohlc` 項之內容為 `fdOhlc` 者、`ts` 不受 `param` 影響);變異(`getTimeSeriesFull` 之 `ohlc` 改讀 `param`、兩資料夾共用同一快取)須轉紅.
 
@@ -71,27 +85,30 @@
 
 ## R-04 快取與查表一律用 Map
 
-**規則**:凡以呼叫端給之字串(`key`、`time`、`timeStart:timeEnd` 組合)為鍵之快取與查表,一律用 `Map`;不用 `{}`、`Object.create(null)` 或 lodash `haskey` 取值.`Map` 之鍵為 `toKey` 通過之字串;單點查詢之複合鍵為 `` `${key}_${time}` ``.
+**規則**:凡以呼叫端給之字串(`key`、`time`、起訖時間)為鍵之快取與查表,一律用 `Map`;不用 `{}`、`Object.create(null)` 或 lodash `haskey` 取值.`Map` 之鍵為 `toKey` 通過之字串.由兩個以上之值組成之鍵不得拼接為可能相撞之字串:單點查詢為 `key` → `time` 之兩層 `Map`;`kpVst` 之 `` `${timeStart}:${timeEnd}` `` 兩段皆已通過 `istime` 而為固定 19 字元,不會相撞,故保留.
 
-**why**:純物件以 `getTimeSeries('toString')`、`'constructor'`、`'__proto__'` 取到原型鏈上之函數或物件而非查無.
+**why**:純物件以 `getTimeSeries('toString')`、`'constructor'`、`'__proto__'` 取到原型鏈上之函數或物件而非查無.以 `` `${key}_${time}` `` 拼接者,`key` 本可含底線,不同之 key 與 time 可拼成同一鍵而取得另一序列之資料.
 
-**站點全集**:`new Map\(`:6 行(`fds`、`kpSeries`〔該行含內層兩份〕、`kp`、`kpVst`、`kps`、`kpt`);`=\s*\{\}\s*$|=\s*Object\.create|\bhaskey\b|\bkp[A-Za-z]*\[` 命中 0 處.
+**站點全集**:`new Map\(`:7 行(`fds`、`kpSeries`〔該行含內層兩份〕、`kp`、`kpVst`、`kps`、`kpt`、`kpt` 之內層);`=\s*\{\}\s*$|=\s*Object\.create|\bhaskey\b|\bkp[A-Za-z]*\[` 命中 0 處;兩個以上之值拼接之字串(`` `\$\{[^}]*\}[^`]*\$\{ ``)1 處(`kpVst` 之 `t`).
 
-**判準**:兩盤點之命中數相符;`unit-WDataTdprovideInput` 〈P3〉全綠(含真有名為 `__proto__.json`、`constructor.json`、`toString.json` 之檔仍可讀);變異(任一 `Map` 改為 `{}`)須轉紅.
+**判準**:各盤點之命中數相符;`unit-WDataTdprovideInput` 〈P3〉、`unit-WDataTdprovideAccess` 〈Q5〉全綠(含真有名為 `__proto__.json`、`constructor.json`、`toString.json` 之檔仍可讀);變異(任一 `Map` 改為 `{}`、單點查詢改回拼接)須轉紅.
 
-**測試對照**:`unit-WDataTdprovideInput` 〈P3〉(24 案,含 1 案釘住).
+**測試對照**:`unit-WDataTdprovideInput` 〈P3〉(24 案,含 1 案釘住);`unit-WDataTdprovideAccess` 〈Q5〉(2 案):time 含他序列名稱之後段、time 非字串.
 
 ## R-05 序列檔之認定於列舉與讀取共用同一判準
 
-**規則**:序列檔須同時為:資料夾第 1 層、一般檔案(`fsIsFile(fp, { followLink: true })`:指向一般檔案之連結亦算;資料夾與懸空連結不算)、副檔名 `json`(大小寫敏感,`.JSON` 不算)、其主檔名可通過 `toKey`(如檔名 `.json` 之主檔名為空字串即不列).`getKeysParam`、`getTimeSeriesFull` 之列舉(`getKeysJson`)與 `getTimeSeries` 之查檔(`isSeriesFile`)共用 `isSeriesFile`/`getFp`,不各寫各的.
+**規則**
+1. 序列檔須同時為:資料夾第 1 層、一般檔案(以 `statSync` 跟進連結:指向一般檔案之連結亦算;資料夾與懸空連結不算)、副檔名 `json`(大小寫敏感,`.JSON` 不算)、其主檔名可通過 `toKey`(如檔名 `.json` 之主檔名為空字串即不列).
+2. 列舉(`getKeysJson`)與讀取(`hasSeries`)共用 `isSeries(type, name)` 一個判定函數,不各寫各的.讀取之名稱由 key 組成,於不分大小寫之檔案系統以其他大小寫亦取得到檔案狀態,故 `hasSeries` 另以 `readdirSync` 核對資料夾內確有完全相同之檔名(含大小寫).
+3. 取不到狀態者不得當成不是序列:只有 `CODES_MISSING`(`ENOENT`、`ENOTDIR`、`ELOOP`、`ENAMETOOLONG`)為不存在而略過,其餘(無權限、被占用等)以 `can not access time series file` 拋出(`err.key`、`err.code`);核對檔名時讀不到資料夾內容者同.
 
-**why**:先前列舉不濾副檔名與檔案種類:`getKeysParam` 列出子資料夾名;名為 `x.json` 之資料夾使 `getTimeSeriesFull` 於讀取時失敗.
+**why**:先前列舉不濾副檔名與檔案種類:`getKeysParam` 列出子資料夾名;名為 `x.json` 之資料夾使 `getTimeSeriesFull` 於讀取時失敗.2026-12-28 以前,`.JSON` 之檔不列舉而 `getTimeSeries` 於 Windows 可讀;狀態讀取失敗(wsemi `fsIsFile` 對任何錯誤皆回 `false`)使列舉少列檔案而不報錯,`getTimeSeries` 改用另一資料夾之同名序列.
 
-**站點全集**:`isSeriesFile\(`:3 處(`getKeysJson`、`getTimeSeries` 對 `param` 與 `ohlc` 各一);`getFileNameExt\(`:1 處(`getKeysJson`).
+**站點全集**:`\bisSeries\(`:2 處(`getKeysJson`、`hasSeries`);`\bhasSeries\(`:2 處(`getTimeSeries` 對 `param` 與 `ohlc` 各一);`getFileNameExt\(`:1 處(`isSeries`);`statSync\(`:1 處(`isFile`);`readdirSync\(`:1 處(`hasSeries`);`fsIsFile\(`:0 處.讀檔(`fsReadJson`)失敗者一律於 `readSeries` 以 `time series file has no data` 拋出,不略過.
 
-**判準**:命中數相符;`unit-WDataTdprovideInput` 〈P4〉全綠;變異(移除副檔名判斷、移除 `isSeriesFile`、`followLink` 改為 `false`)須轉紅.
+**判準**:命中數相符;`unit-WDataTdprovideInput` 〈P4〉與 `unit-WDataTdprovideAccess` 〈Q2〉〈Q3〉全綠;變異(移除副檔名判斷、移除 `isFile`、略去檔名核對、`CODES_MISSING` 減少任一碼或加入 `EACCES`、`EPERM`、`EBUSY`、狀態錯誤改回 `false`)須轉紅.副檔名判斷於區分大小寫之檔案系統須由「同主檔名之非 json 檔」(`ma.txt` 對 `ma.json`,移除判斷即重複列入)鑑別,只有 `UP.JSON` 之夾具不足.
 
-**測試對照**:`unit-WDataTdprovideInput` 〈P4〉(9 案,含 2 案釘住):子資料夾、`x.json` 資料夾、`.json` 檔、其他副檔名與大寫副檔名、目錄連結(junction)、檔案連結(以暫時覆寫 `fs.lstatSync`／`fs.statSync` 模擬,本機無權限建檔案符號連結)、懸空連結.
+**測試對照**:`unit-WDataTdprovideInput` 〈P4〉(9 案,含 2 案釘住):子資料夾、`x.json` 資料夾、`.json` 檔、其他副檔名與大寫副檔名、目錄連結(junction)、檔案連結(以暫時覆寫 `fs.lstatSync`／`fs.statSync` 模擬,本機無權限建檔案符號連結)、懸空連結.`unit-WDataTdprovideAccess` 〈Q2〉(4 案,含 1 案釘住):大寫副檔名不可讀、key 大小寫不同者查無、改讀 `fdOhlc`、同主檔名之非 json 檔;〈Q3〉(11 案,含 5 案釘住):各錯誤碼之拋出與略過、不改用同名序列、非序列檔不受影響、資料夾內容讀不到.
 
 ## R-06 起訖時間先於讀檔檢測
 
@@ -103,7 +120,7 @@
 
 **判準**:命中數相符;`unit-WDataTdprovideInput` 〈P5〉全綠;變異(移除任一處 `chkTimeRange` 呼叫、`istime` 改恆真)須轉紅.
 
-**測試對照**:`unit-WDataTdprovideInput` 〈P5〉(22 案,含 2 案釘住):未給、`null`、空字串、僅日期、非字串、帶時差、毫秒、不存在之日期;檢測先後(key 先於時間、時間先於查檔).
+**測試對照**:`unit-WDataTdprovideInput` 〈P5〉(30 案,含 2 案釘住):未給、`null`、空字串、僅日期、空白分隔、非字串、帶時差(`+08:00` 與 `Z`)、毫秒、不存在之日期;檢測先後(key 先於時間、時間先於查檔).
 
 ## R-07 建構時檢測資料夾參數
 
@@ -120,12 +137,53 @@
 ## R-08 錯誤訊息固定詞彙、不輸出 console
 
 **規則**
-1. 所有 `new Error(` 之訊息為字面固定詞彙,不含樣板插值(不回顯 `key`、時間、路徑、資料);需要使用端知道原因者放錯誤物件屬性:`err.key`(查無 key、序列檔無資料、`fun(key)` 查無)、`err.time`(單點查無)、`err.timeStart`／`err.timeEnd`(給予之時間)與 `err.timeStartData`／`err.timeEndData`(資料之起訖),並於 JSDoc 註明.檢測不符之拒收(`invalid key: must be a single file name`、`invalid timeStart`、`invalid timeEnd`)不放屬性;`fun(key)`、`fun(key, time)` 查無時放呼叫端給予之原值;`err.timeStart`／`err.timeEnd` 只於已通過 `istime` 後之超出資料處放入.
+1. 所有 `new Error(` 之訊息為字面固定詞彙,不含樣板插值(不回顯 `key`、時間、路徑、資料);需要使用端知道原因者放錯誤物件屬性:`err.key`(查無 key、序列檔無資料、取不到檔案狀態、`fun(key)` 查無)、`err.code`(取不到檔案狀態或資料夾內容之系統錯誤碼)、`err.time`(單點查無)、`err.timeStart`／`err.timeEnd`(給予之時間)與 `err.timeStartData`／`err.timeEndData`(資料之起訖),並於 JSDoc 註明.檢測不符之拒收(`invalid key: must be a single file name`、`invalid timeStart`、`invalid timeEnd`)不放屬性;`fun(key)`、`fun(key, time)` 查無時放呼叫端給予之原值;`err.timeStart`／`err.timeEnd` 只於已通過 `istime` 後之超出資料處放入.
 2. 時間超出資料之訊息為 `invalid timeStart: must be >= timeStartData`、`invalid timeEnd: must be <= timeEndData`(`timeStartData`、`timeEndData` 為名稱而非值,沿用 wsemi 之 `must be <= vend` 形式,且使下游以名稱比對之既有測試仍可比對).
 3. 套件內不輸出 console(程式碼行 0 處;註解掉之除錯行不算).
 
-**站點全集**:`new Error\(`:11 處(`chkPath` 回傳 2、`invalid key: must be a single file name` 1、`invalid timeStart: must be a time string …`／`invalid timeEnd: …` 2、`time series file has no data` 1、`invalid key: must be an existing time series` 1、時間超出資料 2、`can not get series by key between timeStart and timeEnd` 1、`can not get value by key and time between timeStart and timeEnd` 1);`console\.` 於非註解行 0 處.
+**站點全集**:`new Error\(`:12 處(`chkPath` 回傳 2、`can not access time series file` 1、`invalid key: must be a single file name` 1、`invalid timeStart: must be a time string …`／`invalid timeEnd: …` 2、`time series file has no data` 1、`invalid key: must be an existing time series` 1、時間超出資料 2、`can not get series by key between timeStart and timeEnd` 1、`can not get value by key and time between timeStart and timeEnd` 1);`console\.` 於非註解行 0 處.
 
 **判準**:命中數相符,`new Error(` 之引數不含 `` ` `` 與 `${`;`unit-WDataTdprovideInput` 〈P7〉全綠(含訊息不含 key、路徑與時間,且於單一 `console.*` 攔截下 0 次呼叫);變異(訊息改回含插值、移除錯誤屬性、加入 console)須轉紅.
 
 **測試對照**:`unit-WDataTdprovideInput` 〈P7〉(8 案,含 1 案釘住);既有 `unit-WDataTdprovide` 以固定訊息釘住六處訊息.
+
+## R-09 資料夾之位置
+
+**規則**
+1. `fdOhlc`、`fdParam` 於建構時以 `path.resolve` 解析為絕對路徑(`fds`),其後不再使用原值;之後變更工作目錄不影響同一實例.
+2. 資料夾本身為連結(符號連結、junction)者,列舉與讀取皆跟進:`fsTreeFolder` 不跟進本身為連結之資料夾,列舉前先以 wsemi `fsRealPath` 取實際位置;取不到(`null`)時以原路徑列舉,由 `fsTreeFolder` 回報原因.實際位置於每次列舉時取得,不於建構時固定(建構時資料夾可尚未存在,見 R-07).
+
+**why**:逐次解析相對路徑時,變更工作目錄後同一實例之結果混自兩處(已快取者為舊處、未快取者為新處).資料夾為連結時,`getTimeSeries` 可讀而列舉報資料夾不存在.
+
+**站點全集**:`path\.resolve\(fd(Ohlc|Param)\)`:1 行(`fds`);`fsRealPath\(`:1 處(`getKeysJson`).
+
+**判準**:命中數相符;`unit-WDataTdprovideAccess` 〈Q1〉全綠;變異(移除任一 `path.resolve`、移除 `fsRealPath`、移除 `|| fd`)須轉紅.
+
+**測試對照**:`unit-WDataTdprovideAccess` 〈Q1〉(4 案,含 2 案釘住).
+
+## R-10 序列檔之各元素
+
+**規則**:`readSeries` 於讀檔時檢查:須為非空陣列,且各元素之 `time` 為非空字串(`isestr(get(m, 'time'))`),不符即以 `time series file has no data`(`err.key`)拋出且不快取.不檢查 `time` 之格式與排序(格式不同者以字串比較,為既有行為).
+
+**why**:wsemi `isearr` 對長度 2 以上之陣列不檢查各元素;陣列內有 `null` 時,依時間範圍查詢拋出原生錯誤,末筆無 `time` 時資料結束時間成為空字串而拒絕全部範圍.
+
+**站點全集**:`isestr\(`:1 處(`readSeries`).
+
+**判準**:命中數相符;`unit-WDataTdprovideAccess` 〈Q4〉全綠;變異(移除元素檢查、只查首筆)須轉紅.
+
+**測試對照**:`unit-WDataTdprovideAccess` 〈Q4〉(8 案,含 1 案釘住).
+
+## R-11 快取之參照與清除
+
+**規則**
+1. 同一實例之同一查詢回傳同一參照,含第一次尚未完成時之同時呼叫:`getFull`(列舉與讀檔)全程同步,`getTimeSeriesFull` 與 `getTimeSeriesFullByTimeRange` 於查快取至存快取之間不得有 `await`.
+2. 快取不自動淘汰(淘汰後同一查詢會得到不同參照).`kpVst` 每個不同之時間範圍各留一份,README 與 JSDoc 須寫明占用之記憶體隨範圍數增加.
+3. `clear()` 清除全部快取(`kpSeries` 之兩份、`kp`、`vsFull`、`kpVst`),之後重新列舉與讀檔;不改動已回傳之陣列,已建立之查詢函數照常使用.新增快取者須一併列入 `clear`.
+
+**why**:查快取至存快取之間有 `await` 時,同時呼叫者各自列舉並得到不同之陣列.`clear` 只清範圍結果者,序列檔更新後呼叫仍得舊資料,故清除全部.
+
+**站點全集**:`\bgetFull\(`:2 處(`getTimeSeriesFull`、`getTimeSeriesFullByTimeRange`);`\bawait\b`:3 處(`getTimeSeriesByTimeRange` 之 `getTimeSeries`、兩個 `buildGet*` 之 `getTimeSeriesFullByTimeRange`,皆不在查存快取之間).
+
+**判準**:命中數相符;`unit-WDataTdprovideAccess` 〈Q6〉全綠;變異(`getTimeSeriesFullByTimeRange` 改為 `await getTimeSeriesFull()`、`clear` 略去任一快取)須轉紅.
+
+**測試對照**:`unit-WDataTdprovideAccess` 〈Q6〉(4 案);`unit-WDataTdprovideInput` 〈P2〉之參照釘住案.

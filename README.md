@@ -16,7 +16,7 @@ A provider for ohlc and trade data.
 - 適用:回測等需反覆查詢單點值時,先以區間建立查詢函數(`buildGetTimeValueByTimeRange`)
 - 不適用:指標計算請用 w-data-trade;回測請用 w-trade-backtest;K 線下載請用 w-dwdata 系列(例如 w-dwdata-binance)
 - 不適用:CSV 讀寫請用 w-data-csv;本套件只讀不寫
-- 不適用:持續更新中之序列檔(首次讀取後即快取,不重讀)
+- 不適用:持續更新中之序列檔(首次讀取後即快取,不重讀;呼叫 `clear` 後才重新讀檔)
 
 ## API 一覽
 <!-- wpt:api:start -->
@@ -155,7 +155,22 @@ console.log(await funValue('btc_ma', '2020-01-01T08:00:00'))
 // => { time: '2020-01-01T08:00:00', param: 7210.12 }
 ```
 
+### 快取與記憶體
+- 已讀之序列與各時間範圍之過濾結果皆快取於該實例, 同一查詢回傳同一參照(含同時呼叫).
+- 時間範圍之結果(`getTimeSeriesFullByTimeRange`、`buildGetTimeSeriesByTimeRange`、`buildGetTimeValueByTimeRange`)每個不同之範圍各留一份, 不自動淘汰, 占用之記憶體隨查詢過之範圍數增加.
+- 以大量不同範圍查詢(如滑動視窗)或序列檔已更新時, 呼叫 `wdt.clear()` 清除全部快取, 之後之查詢重新列舉與讀檔; 先前已回傳之陣列與已建立之查詢函數不受影響.
+
 ## Breaking changes
+晚於 1.0.91 之版本起(檔案存取與快取之修正):
+- **`key` 於各平台皆套 Windows 之嚴格檔名規則**: 先前依執行平台判定. 尾端為點或空白、Windows 保留名稱(`con`、`nul`、`com1` 等, 含加副檔名者)之 key 改為 reject(`invalid key: must be a single file name`), 非 Windows 平台另拒冒號與 `< > " | ? *`; 主檔名為此類之 `.json` 檔亦不再列入 `getKeysParam` 與 `getTimeSeriesFull`. 使用此類名稱者須將檔案改名.
+- **`key` 須與檔名完全相同(含大小寫)**: 先前於不分大小寫之檔案系統(Windows、macOS), `getTimeSeries('BTC')` 可讀到 `btc.json`, `getTimeSeries('x')` 可讀到 `x.JSON`; 現與列舉一致, 查無即 reject(`invalid key: must be an existing time series`). 請改用 `getKeysParam`、`getTimeSeriesFull` 所列之 key, 副檔名為大寫者改為小寫 `json`.
+- **取不到檔案狀態時拋錯**: 序列檔存在而無權限或被占用等, 先前視為不是序列, 列舉少列該檔且不報錯, `getTimeSeries` 改讀另一資料夾之同名序列; 現拋 `can not access time series file`(`err.key`、`err.code`). 不存在者(含懸空連結)照舊略過. 請依 `err.code` 排除權限或占用後重試.
+- **序列檔之各元素須為含 `time`(非空字串)之物件**: 先前陣列內有 `null` 等元素時, 讀取成功而於依時間範圍查詢時拋出原生錯誤, 或回報空字串之資料結束時間; 現於讀取時即報 `time series file has no data`(`err.key`). 不檢查 `time` 之格式. 請修正該序列檔.
+- **`buildGetTimeValueByTimeRange` 之 `fun(key, time)` 分別比對 `key` 與 `time`**: 先前將兩者拼接後查表, 不同之組合可能取得另一序列之資料; 現須兩者皆相同, 且 `time` 須為字串(其他型別不再轉為字串), 否則以查無 reject.
+- **相對路徑於建構時解析**: 先前每次讀取時才解析, 建構後變更工作目錄會改讀另一資料夾; 現固定為建構當時之資料夾. 需要改讀他處者請另建實例.
+- **`fdOhlc`、`fdParam` 可為指向資料夾之連結**: 先前 `getTimeSeries` 可讀而列舉報資料夾不存在; 現列舉亦跟進.
+- 新增 `clear`(見〈快取與記憶體〉); 同時多次呼叫 `getTimeSeriesFull` 或同一範圍之查詢, 現取得同一參照且只列舉一次.
+
 晚於 1.0.88 之版本起(輸入檢查與錯誤訊息整理):
 - **`key` 須為單一檔名**(wsemi `isFileName`: 非空字串, 不為 `.` 與 `..`, 不含 `/`、`\` 與 NUL 字元, Windows 下另不含冒號等檔名不允許之字元; 數字與 BigInt 亦拒收, 先前會轉為字串): 不符者 reject, 訊息為 `invalid key: must be a single file name`. 先前 `getTimeSeries('../x')` 之類 key 可讀到兩資料夾之外之 `.json`; 合法 key(含點、底線、空白)不受影響.
 - **序列檔之認定**: 僅第 1 層、一般檔案(指向一般檔案之連結亦算)、副檔名為 `json` 者. `getKeysParam` 與 `getTimeSeriesFull` 不再列入子資料夾(含名為 `x.json` 之資料夾, 先前會使 `getTimeSeriesFull` 拋錯)、其他副檔名(含大寫 `.JSON`)之檔與懸空連結; `getKeysParam` 先前列出子資料夾名.
