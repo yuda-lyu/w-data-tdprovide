@@ -62,7 +62,7 @@
 
 **站點全集**(盤點樣式與期望命中數)
 - `chkKey\(key\)`:2 處(`getTimeSeries`、`getTimeSeriesByTimeRange`)
-- `\btoKey\(`:4 處(`chkKey` 本體、`getKeyOfName`、`buildGetTimeSeriesByTimeRange` 之 `fun`、`buildGetTimeValueByTimeRange` 之 `fun`)
+- `\btoKey\(`:5 處(`chkKey` 本體、`getKeyOfName`、`readKeys` 之元素檢查、`buildGetTimeSeriesByTimeRange` 之 `fun`、`buildGetTimeValueByTimeRange` 之 `fun`)
 - `path\.(resolve|join)`:2 處(`getFp`;`fds` 之建構為資料夾本身之解析,見 R-09)
 - `EXT_SERIES`:3 處(定義、`getName`、`getKeyOfName`);`\.json`:1 處(`EXT_SERIES` 之定義)
 - `fsReadJson\(`:1 處(`readSeries`,其路徑來自 `getFp`)
@@ -81,7 +81,7 @@
 
 **why**:先前 `getTimeSeriesFull` 之 `ohlc` 項經 `getTimeSeries` 取得而得到 `param` 資料夾之內容(同名時);資料起始時間 `ts` 由 `ohlc` 序列首筆判斷,隨之錯位.
 
-**站點全集**:`readSeries\(`:2 處(`getTimeSeries` 一處依查找結果之 `type`,`getFull` 一處依序以 `ohlc`、`param` 呼叫);`type === 'param'`:0 處
+**站點全集**:`readSeries\(`:2 處(`findSeries` 一處依查找結果之 `type`,`getFull` 一處依序以 `ohlc`、`param` 呼叫);`type === 'param'`:0 處
 
 **判準**:命中數相符;`unit-WDataTdprovideInput` 〈P2〉全綠(含同名時 `ohlc` 項之內容為 `fdOhlc` 者、`ts` 不受 `param` 影響);變異(`getTimeSeriesFull` 之 `ohlc` 改讀 `param`、兩資料夾共用同一快取)須轉紅.
 
@@ -108,7 +108,7 @@
 4. 取不到狀態者不得當成不是序列:只有 `CODES_MISSING`(`ENOENT`、`ENOTDIR`、`ELOOP`、`ENAMETOOLONG`)為不存在而略過,其餘(無權限、被占用等)以 `can not access time series file` 拋出(`err.key`、`err.code`);核對檔名時讀不到資料夾內容者同.
 5. 狀態(含取不到狀態之錯誤)只於資料夾內確有完全相同之檔名時採用:名稱大小寫不同之檔取不到狀態時,視為無此序列而改查另一資料夾.
 6. 不存在者不列舉(`hasSeries` 先取狀態):查 `fdOhlc` 之 key 時不必列舉 `fdParam`,且 `fdParam` 讀不到內容而其內無該檔時仍查得 `fdOhlc` 之序列.
-7. 逐一查詢各 key 時,資料夾之修改時間與上次列舉時相同者共用該次列舉(`kpNames`),使總耗時與檔案數成正比;名稱不在其中者一律重新列舉,故新增之檔不必呼叫 `clear` 即可查得,不受修改時間之解析度影響.`kpNames` 只供 `hasName`,`getKeysParam` 每次皆重新列舉.
+7. 逐一查詢各 key 時,資料夾之修改時間與上次列舉時相同者共用該次列舉(`kpNames`),使總耗時與檔案數成正比;名稱不在其中者一律重新列舉,故新增之檔不必呼叫 `clear` 即可查得,不受修改時間之解析度影響.`kpNames` 只供 `hasName`,`getKeysParam` 每次皆重新列舉.**刻意之界限**:不分大小寫之檔案系統上,資料夾內另有僅大小寫不同之檔(如 `S0.JSON`)而以小寫逐一查詢者,名稱恆不在其中,故每次皆重新列舉;此種檔不是序列,屬資料夾內容有誤,不為此另設快取.
 
 **量測**(2026-12-29,一資料夾 N 個檔,逐一查詢全部 key)
 
@@ -120,7 +120,7 @@
 
 **why**:先前列舉不濾副檔名與檔案種類:`getKeysParam` 列出子資料夾名;名為 `x.json` 之資料夾使 `getTimeSeriesFull` 於讀取時失敗.2026-12-28 以前,`.JSON` 之檔不列舉而 `getTimeSeries` 於 Windows 可讀;狀態讀取失敗(wsemi `fsIsFile` 對任何錯誤皆回 `false`)使列舉少列檔案而不報錯,`getTimeSeries` 改用另一資料夾之同名序列.2026-12-29 以前,POSIX 上 `a\btc.json` 被當成 `btc` 而重複列入.
 
-**站點全集**:`\bgetKeyOfName\(`:1 處(`getKeysJson`);`\bisFile\(type`:2 處(`getKeysJson`、`hasSeries`);`\bhasName\(`:2 處(`hasSeries`);`\bhasSeries\(`:2 處(`getTimeSeries` 對 `param` 與 `ohlc` 各一);`\bisMissing\(`:2 處(`isFile`、`getFdList`);`statSync\(`:2 處(`isFile`、`hasName` 取資料夾之修改時間);`readdirSync\(`:1 處(`hasName`);`getFile(Name|TrueName|NameExt)|getClearPathName|path\.(parse|basename|extname)`:0 處;`fsIsFile\(`:0 處.讀檔(`fsReadJson`)失敗者一律於 `readSeries` 以 `time series file has no data` 拋出,不略過.
+**站點全集**:`\bgetKeyOfName\(`:1 處(`getKeysJson`);`\bisFile\(type`:2 處(`getKeysJson`、`hasSeries`);`\bhasName\(`:2 處(`hasSeries`);`\bhasSeries\(`:2 處(`findSeries` 對 `param` 與 `ohlc` 各一);`\bisMissing\(`:2 處(`isFile`、`getFdList`);`statSync\(`:2 處(`isFile`、`hasName` 取資料夾之修改時間);`readdirSync\(`:1 處(`hasName`);`getFile(Name|TrueName|NameExt)|getClearPathName|path\.(parse|basename|extname)`:0 處;`fsIsFile\(`:0 處.讀檔(`fsReadJson`)失敗者一律於 `readSeries` 以 `time series file has no data` 拋出,不略過.
 
 **判準**:命中數相符;`unit-WDataTdprovideInput` 〈P4〉與 `unit-WDataTdprovideAccess` 〈Q2〉〈Q3〉〈Q8〉全綠;變異(移除副檔名判斷、移除 `isFile`、略去檔名核對、改回以反斜線切分檔名、`CODES_MISSING` 減少任一碼或加入 `EACCES`、`EPERM`、`EBUSY`、狀態錯誤改回 `false`、名稱不同之檔之狀態錯誤照拋、一律先列舉、逐 key 重新列舉、不核對修改時間、名稱不在其中時不重新列舉)須轉紅.副檔名判斷於區分大小寫之檔案系統須由「同主檔名之非 json 檔」(`ma.txt` 對 `ma.json`,移除判斷即重複列入)鑑別,只有 `UP.JSON` 之夾具不足.
 

@@ -13,6 +13,7 @@ import WDataTdprovide from '../src/WDataTdprovide.mjs'
 let fdRoot = path.resolve('./test/_tmp/WDataTdprovideKeys')
 
 let T0 = '2020-01-01T00:00:00'
+let TPRE = '2019-12-31T20:00:00' //早於全部序列之首筆
 let T4 = '2020-01-01T04:00:00'
 let T8 = '2020-01-01T08:00:00'
 
@@ -135,8 +136,10 @@ describe('WDataTdprovide (opt.keys and listing order)', function() {
 
         it('兩資料夾有同名序列時取 param 者, 起始之判斷依所取者之資料夾', async function() {
             let wdt = mk('k1-same', { ohlc: { a: SER.ohlc.eth }, param: { a: SER.param.short } })
-            //param 之 a 首筆不作為起始之判斷, 故 T0 之前亦可; 若取 ohlc 之 a 則 T0 早於其首筆而拒絕
-            assert.deepEqual(await wdt.getTimeSeriesFullByTimeRange(T0, T4, { keys: ['a'] }), [{ key: 'a', arr: SER.param.short }])
+            //param 之 a 首筆不作為起始之判斷, 故其首筆 T0 之前亦可; 若取 ohlc 之 a, 或把所取者誤認為 ohlc, 則起始早於首筆而拒絕
+            for (let ts of [TPRE, T0]) {
+                assert.deepEqual(await wdt.getTimeSeriesFullByTimeRange(ts, T4, { keys: ['a'] }), [{ key: 'a', arr: SER.param.short }])
+            }
         })
 
         it('單點查詢函數亦只含所列之序列, 其餘 key 以查無拒絕', async function() {

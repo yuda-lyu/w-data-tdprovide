@@ -1,13 +1,13 @@
 {
   "name": "w-data-tdprovide",
-  "version": "1.0.94",
+  "version": "1.0.95",
   "description": "讀取時間序列資料夾並提供區間查詢之工具",
   "main": "dist/w-data-tdprovide.umd.js",
   "dependencies": {
     "wsemi": "^1.9.129"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.46"
+    "w-package-tools": "^1.1.47"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",

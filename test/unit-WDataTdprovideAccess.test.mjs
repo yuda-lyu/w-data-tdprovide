@@ -273,7 +273,7 @@ describe('WDataTdprovide (access and cache)', function() {
                 for (let err of errs) {
                     assert.equal(err.message, MSG_ACCESS)
                     assert.equal(err.code, code)
-                    assert.equal(err.key, undefined) //對象為資料夾, 不屬任一 key
+                    assert.equal(Object.hasOwn(err, 'key'), false) //對象為資料夾, 不屬任一 key, 沒有此屬性
                     assert.ok(!String(err.stack).includes(fx.root)) //不帶原生訊息內之路徑
                 }
             })
@@ -728,6 +728,7 @@ describe('WDataTdprovide (access and cache)', function() {
             assert.deepEqual(await wdt.getTimeSeries('newP2'), arrOtherParam)
         })
 
+        //區分大小寫之檔案系統上, 改名前之名稱已取不到檔案狀態而不核對檔名, 故本案只於不分大小寫者(Windows、macOS)驗得到修改時間之條件
         it('現行正確行為: 列舉後改名(只改大小寫)或刪除之檔, 依現況判定', async function() {
             let fx = mkFxMany('q8-rename')
             let wdt = WDataTdprovide(fx.fdOhlc, fx.fdParam)
