@@ -1,12 +1,12 @@
 # 狀態(state)
 
 > 現況:當前已開發功能之最新狀態.只記現況,不寫過程(過程見 `sgud/exp/experience.md`).藍圖見 `sgud/rule/rulebook.md`.
-> 更新:2026-12-29(列舉與資料起訖之修正,執行代號 td1854).
+> 更新:2026-12-29(只取所列之序列 `opt.keys` 與列舉之次序).
 
 ## 基本資料
 - 入口:`src/WDataTdprovide.mjs`(`WDataTdprovide(fdOhlc, fdParam)`,資料提供器工廠);發布檔 `dist/`、文件 `docs/` 於發布時自動產製,不手改.
-- `package.json` 版本 1.0.92;依賴 `wsemi ^1.9.129`.下表之行為晚於 1.0.92.
-- 測試:`npm test`(mocha,`test/*.test.mjs`):`unit-WDataTdprovide`(19)、`unit-WDataTdprovideLevel`(2)、`unit-WDataTdprovideInput`(134)、`unit-WDataTdprovideAccess`(55),共 210 案;測試產物一律寫於 `test/_tmp/`(不入版控,結束後清除).最近一次全綠見下〈驗證〉.
+- `package.json` 版本 1.0.93;依賴 `wsemi ^1.9.129`.R-13、R-14 之行為晚於 1.0.93.
+- 測試:`npm test`(mocha,`test/*.test.mjs`):`unit-WDataTdprovide`(19)、`unit-WDataTdprovideLevel`(2)、`unit-WDataTdprovideInput`(134)、`unit-WDataTdprovideAccess`(55)、`unit-WDataTdprovideKeys`(22),共 232 案;測試產物一律寫於 `test/_tmp/`(不入版控,結束後清除).最近一次全綠見下〈驗證〉.
 
 ## 功能現況
 | 功能 | 狀態 | 規則帳本 | 測試 |
@@ -24,9 +24,12 @@
 | 序列檔之各元素須為含 `time`(非空字串)之物件,讀檔時檢查;不檢查 `time` 之格式 | 已做 | R-10 | 〈Q4〉 |
 | 同一查詢回傳同一參照(含同時呼叫,亦含兩資料夾皆無序列時);快取不自動淘汰,`clear` 清除全部快取 | 已做 | R-11 | 〈Q6〉、〈Q8〉 |
 | 資料之起訖由序列取得,不設固定界限;無可判斷之序列者不限該端 | 已做 | R-12 | 〈Q9〉、〈P7〉 |
+| 依時間範圍查詢全部序列之三函數可以 `opt.keys` 只取所列之序列,起訖亦只由其判斷,結果不留快取 | 已做 | R-13 | 〈K1〉、〈K2〉 |
+| 列舉之次序依 key 之字碼單元由小至大 | 已做 | R-14 | 〈K3〉 |
 
 ## 驗證(2026-12-29)
-- 全套 210 passing／0 failing／0 pending(Windows,Node 26);同一套於 Linux(Node 24)210 passing.
+- 全套 232 passing／0 failing／0 pending(Windows,Node 26);前一版之 210 案於 Linux(Node 24)全數通過.
+- 以本版之 `src` 與 `dist` 實跑下游 w-trade-backtest、w-trade-solve、w-trade-strategy 之相關測試,全數通過.
 - 變異(mutcheck,本輪改動行):133/136 被殺,其餘 3 項等價;另以自訂規格逐項改回舊寫法 13 項皆轉紅,只改註解之對照項存活.
 - 新舊對拍 6 組資料夾、11,278 次公開函數呼叫,差異 0(工具先植入一個差異確認驗得出).
 - eslint 0 problems;`readme-lint` pass;private-guard CLEAN.
@@ -36,6 +39,10 @@
 - 資料夾之修改時間不隨項目改名而變之檔案系統(少數網路或虛擬檔案系統)且不分大小寫者,列舉後只改大小寫之檔在呼叫 `clear` 之前仍可能以舊名查得.
 
 ## 輪次紀錄
+### 2026-12-29 只取所列之序列與列舉之次序
+- 範圍:下游(w-trade-backtest、w-trade-strategy)只用部分序列而受其他序列之起訖限制,或以多個時間窗查詢而記憶體累積;w-trade-solve 以固定亂數種子挑選 key 之結果隨檔案系統而異.規則帳本增 R-13、R-14.
+- 測試增 `unit-WDataTdprovideKeys`(22 案);以複本逐項植入 10 個錯誤,全部轉紅.
+
 ### td1854(2026-12-29)列舉與資料起訖之修正
 - 範圍:檔名含反斜線、無序列時之快取、連結所指無權限、名稱大小寫不同之檔取不到狀態、逐一查詢之耗時、資料起訖之固定初值、測試產物之位置.規則帳本增 R-12,改 R-01、R-02、R-04、R-05、R-08、R-09、R-11.
 - 測試:`unit-WDataTdprovideAccess` 增 19 案(〈Q1〉4、〈Q2〉3、〈Q6〉1、〈Q8〉4、〈Q9〉7);對改前之程式 12 案轉紅,7 案為釘住之現行行為.

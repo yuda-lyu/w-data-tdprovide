@@ -1,6 +1,6 @@
 {
   "name": "w-data-tdprovide",
-  "version": "1.0.93",
+  "version": "1.0.94",
   "description": "讀取時間序列資料夾並提供區間查詢之工具",
   "main": "dist/w-data-tdprovide.umd.js",
   "dependencies": {

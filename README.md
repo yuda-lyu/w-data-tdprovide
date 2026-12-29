@@ -159,9 +159,21 @@ console.log(await funValue('btc_ma', '2020-01-01T08:00:00'))
 - 已讀之序列、`getTimeSeriesFull` 之結果(含兩資料夾皆無序列時之空陣列)與各時間範圍之過濾結果皆快取於該實例, 同一查詢回傳同一參照(含同時呼叫).
 - 尚未讀取過之 key 以 `getTimeSeries` 查詢時依資料夾現況判定, 其間新增之檔不必呼叫 `clear` 即可查得; 資料夾未變動時各 key 共用一次列舉, 逐一查詢大量 key 之耗時與檔案數成正比.
 - 時間範圍之結果(`getTimeSeriesFullByTimeRange`、`buildGetTimeSeriesByTimeRange`、`buildGetTimeValueByTimeRange`)每個不同之範圍各留一份, 不自動淘汰, 占用之記憶體隨查詢過之範圍數增加.
+- 上述三函數之第 3 參數 `opt.keys` 為所要查詢之 key 陣列: 給了只讀取所列之序列檔(查找順序同 `getTimeSeries`), 資料之起訖亦只由所列之序列判斷, 過濾結果不留快取. 只用到部分序列、資料夾內各序列起訖不同, 或以大量不同範圍查詢者宜給之. 任一 key 不存在即 reject; 空陣列為不取任何序列.
 - 以大量不同範圍查詢(如滑動視窗)或序列檔已更新時, 呼叫 `wdt.clear()` 清除全部快取, 之後之查詢重新列舉與讀檔; 先前已回傳之陣列與已建立之查詢函數不受影響.
 
+```alias
+//資料夾內另有起始較晚之 eth 時, 查詢全部序列須晚於 eth 之首筆; 只查 btc 者不受其影響
+let funBtc = await wdt.buildGetTimeSeriesByTimeRange('2020-01-01T00:00:00', '2020-01-01T08:00:00', { keys: ['btc'] })
+console.log((await funBtc('btc')).length)
+// => 3
+```
+
 ## Breaking changes
+晚於 1.0.93 之版本起(列舉之次序):
+- **`getKeysParam` 與 `getTimeSeriesFull`(各資料夾內)之次序改為依 key 之字碼單元由小至大**: 先前為檔案系統列舉之次序, 於 Windows 大小寫混合時不同(如 `a`、`B` 改為 `B`、`a`), 於 Linux 不固定. 依次序取用(如以固定之亂數種子挑選 key)者, 結果可能改變.
+- 新增 `getTimeSeriesFullByTimeRange`、`buildGetTimeSeriesByTimeRange`、`buildGetTimeValueByTimeRange` 之 `opt.keys`(見〈快取與記憶體〉); 先前忽略第 3 參數, 現給了非物件者 reject.
+
 晚於 1.0.92 之版本起(列舉與資料起訖之修正):
 - **兩資料夾皆無序列時, `getTimeSeriesFull` 之空結果亦快取**: 先前每次重新列舉並回傳不同之空陣列, 之後放入之檔不呼叫 `clear` 即會列出; 現與有序列時相同, 回傳同一參照且只列舉一次. 查詢後才放入序列檔者, 放入後請呼叫 `clear`.
 - **`fdOhlc`、`fdParam` 為連結而無權限取得其所指之資料夾時, 列舉之錯誤改變**: `getKeysParam`、`getTimeSeriesFull` 與各依時間範圍查詢全部序列之函數, 先前報 `invalid fd: must be an existing folder`, 現與 `getTimeSeries` 相同, 報 `can not access time series file` 並於 `err.code` 帶系統錯誤碼(對象為資料夾, 無 `err.key`). 以舊訊息判斷此情形者改讀 `err.code`; 連結所指不存在者照舊報 `invalid fd: must be an existing folder`.

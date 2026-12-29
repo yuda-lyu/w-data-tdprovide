@@ -11,6 +11,7 @@ import fsGetEntryKind from 'wsemi/src/fsGetEntryKind.mjs'
 import fsReadJson from 'wsemi/src/fsReadJson.mjs'
 import fsRealPath from 'wsemi/src/fsRealPath.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import isFileName from 'wsemi/src/isFileName.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
@@ -50,12 +51,16 @@ let EXT_SERIES = '.json'
  *
  * getTimeSeries於尚未讀取之key查檔時，資料夾未變動則共用一次列舉所得之檔名(逐一查詢大量key時不重複列舉)；其後新增、改名或刪除之檔依現況判定，不須呼叫clear
  *
- * getTimeSeriesFullByTimeRange與buildGetTimeSeriesByTimeRange、buildGetTimeValueByTimeRange所用之各時間範圍過濾結果亦快取，同一範圍回傳同一參照；每個不同之範圍各留一份且不自動淘汰，占用之記憶體隨查詢過之範圍數增加，以大量不同範圍查詢者(如滑動視窗)可適時呼叫clear清除
+ * getTimeSeriesFullByTimeRange與buildGetTimeSeriesByTimeRange、buildGetTimeValueByTimeRange所用之各時間範圍過濾結果亦快取，同一範圍回傳同一參照；每個不同之範圍各留一份且不自動淘汰，占用之記憶體隨查詢過之範圍數增加，以大量不同範圍查詢者(如滑動視窗)可適時呼叫clear清除，或給opt.keys
+ *
+ * 上述三函數之opt.keys為所要查詢之key陣列：給了只讀取所列之序列檔(查找順序同getTimeSeries)，資料之起訖亦只由所列之序列判斷，過濾結果不留快取；適用於只用到部分序列、各序列起訖不同，或以大量不同範圍查詢者
+ *
+ * 列舉之次序(getKeysParam、getTimeSeriesFull之各資料夾內)依key之字碼單元由小至大，與檔案系統無關
  *
  * @class
  * @param {String} fdOhlc 輸入儲存K線(ohlc)序列資料夾字串，可為指向資料夾之連結，相對路徑於建構時依當時之工作目錄解析，須為非空且非純空白字串，否則同步拋出Error(訊息為'invalid fdOhlc: must be a non-empty string'或'invalid fdOhlc: must be a non-blank string'等，不含輸入值)；資料夾不存在時建構不拋錯，列舉(getKeysParam、getTimeSeriesFull)時才拋出Error('invalid fd: must be an existing folder')
  * @param {String} fdParam 輸入儲存指標參數序列資料夾字串，規則同fdOhlc(訊息之名稱為fdParam)
- * @returns {Object} 回傳數據提供器物件，提供getKeysParam列舉fdParam內keys函數(僅列第1層之json序列檔)，getTimeSeries(key)讀取序列函數(先找fdParam再找fdOhlc，同名時回傳fdParam者，讀取後快取，key不合或查無key時reject)，getTimeSeriesByTimeRange(key,timeStart,timeEnd)依time過濾(含頭含尾)函數(timeStart與timeEnd須為秒時間字串，否則reject)，getTimeSeriesFull讀取兩資料夾全部序列函數(回傳[{type,key,arr}]，type為'ohlc'或'param'，各依自己之資料夾讀取，兩資料夾有同名序列時各列一項、內容各為自己資料夾之資料)，getTimeSeriesFullByTimeRange(timeStart,timeEnd)依時間範圍過濾全部序列函數(timeStart不可早於資料起始時間，由各ohlc序列首筆判斷；timeEnd不可晚於資料結束時間，由全部序列末筆判斷；否則reject；無ohlc序列時不限起始，無任何序列時起訖皆不限而回傳空陣列)，buildGetTimeSeriesByTimeRange(timeStart,timeEnd)建立序列查詢函數fun(key)(同名序列回傳後列者，即param)，buildGetTimeValueByTimeRange(timeStart,timeEnd)建立單點查詢函數fun(key,time)，後兩者查無資料時reject，clear清除全部快取函數(之後之查詢重新列舉與讀檔，先前已回傳之陣列與已建立之查詢函數不受影響)
+ * @returns {Object} 回傳數據提供器物件，提供getKeysParam列舉fdParam內keys函數(僅列第1層之json序列檔)，getTimeSeries(key)讀取序列函數(先找fdParam再找fdOhlc，同名時回傳fdParam者，讀取後快取，key不合或查無key時reject)，getTimeSeriesByTimeRange(key,timeStart,timeEnd)依time過濾(含頭含尾)函數(timeStart與timeEnd須為秒時間字串，否則reject)，getTimeSeriesFull讀取兩資料夾全部序列函數(回傳[{type,key,arr}]，type為'ohlc'或'param'，各依自己之資料夾讀取，兩資料夾有同名序列時各列一項、內容各為自己資料夾之資料)，getTimeSeriesFullByTimeRange(timeStart,timeEnd,opt)依時間範圍過濾全部序列函數(timeStart不可早於資料起始時間，由各ohlc序列首筆判斷；timeEnd不可晚於資料結束時間，由全部序列末筆判斷；否則reject；無ohlc序列時不限起始，無任何序列時起訖皆不限而回傳空陣列；opt.keys給了只過濾所列之序列，回傳依所列之次序而重複者只列一次，任一不存在即reject，空陣列為不取任何序列)，buildGetTimeSeriesByTimeRange(timeStart,timeEnd,opt)建立序列查詢函數fun(key)(同名序列回傳後列者，即param)，buildGetTimeValueByTimeRange(timeStart,timeEnd,opt)建立單點查詢函數fun(key,time)，後兩者之opt同前，查無資料時reject，clear清除全部快取函數(之後之查詢重新列舉與讀檔，先前已回傳之陣列與已建立之查詢函數不受影響)
  * @example
  *
  * import fs from 'fs'
@@ -133,6 +138,11 @@ let EXT_SERIES = '.json'
  * let d = await funValue('btc', '2020-01-02T00:00:00')
  * console.log('funValue:', d)
  * // => funValue: { time: '2020-01-02T00:00:00', Open: 7200.85, Close: 7156.44 }
+ *
+ * //opt.keys, 只查所列之序列, 資料之起訖亦只由其判斷(btc_ma 首筆較晚, 只取 btc 者不受影響)
+ * let funBtc = await wdt.buildGetTimeSeriesByTimeRange('2020-01-01T00:00:00', '2020-01-02T04:00:00', { keys: ['btc'] })
+ * console.log('funBtc:', (await funBtc('btc')).length, '筆')
+ * // => funBtc: 8 筆
  *
  */
 let WDataTdprovide = (fdOhlc, fdParam) => {
@@ -270,7 +280,7 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         }
     }
 
-    //getKeysJson, 列舉指定資料夾(type為'param'或'ohlc')內序列檔之keys, 序列檔皆平放於資料夾下僅列舉第1層(wsemi 1.9.80起第2參數為opt, 未給levelLimit則窮舉全部層級)
+    //getKeysJson, 列舉指定資料夾(type為'param'或'ohlc')內序列檔之keys, 序列檔皆平放於資料夾下僅列舉第1層(wsemi 1.9.80起第2參數為opt, 未給levelLimit則窮舉全部層級); 依字碼單元排序(sort之預設), 不隨檔案系統之列舉次序而異
     let getKeysJson = (type) => {
         let vfps = fsTreeFolder(getFdList(type), { levelLimit: 1 })
         let keys = []
@@ -280,7 +290,7 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
                 keys.push(key)
             }
         })
-        return keys
+        return keys.sort()
     }
 
     let getKeysParam = () => {
@@ -315,12 +325,11 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         return arr
     }
 
-    //getTimeSeries解析結果快取, 先找fdParam再找fdOhlc, 同名時以fdParam者為準, 之後不再查檔
+    //findSeries, 依key取得序列{type,key,arr}並快取, key須已通過toKey: 先找fdParam再找fdOhlc, 同名時以fdParam者為準, 之後不再查檔; 查無者throw
     let kp = new Map()
-    let getTimeSeries = async(key) => {
+    let findSeries = (k) => {
 
         //check
-        let k = chkKey(key)
         if (kp.has(k)) {
             return kp.get(k)
         }
@@ -339,13 +348,17 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
             throw err
         }
 
-        //arr
-        let arr = readSeries(type, k)
+        //v
+        let v = { type, key: k, arr: readSeries(type, k) }
 
         //save
-        kp.set(k, arr)
+        kp.set(k, v)
 
-        return arr
+        return v
+    }
+
+    let getTimeSeries = async(key) => {
+        return findSeries(chkKey(key)).arr
     }
 
     let getTimeSeriesByTimeRange = async(key, timeStart, timeEnd) => {
@@ -393,20 +406,8 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         return getFull()
     }
 
-    //kpVst, 各時間範圍之結果快取, 每個不同之範圍各留一份, 不自動淘汰(同一範圍須回傳同一參照), 以clear清除
-    let kpVst = new Map()
-    let getTimeSeriesFullByTimeRange = async(timeStart, timeEnd) => {
-
-        chkTimeRange(timeStart, timeEnd)
-
-        //t, 兩時間皆已通過istime而為固定長度, 不同範圍不會組成同一鍵
-        let t = `${timeStart}:${timeEnd}`
-
-        if (kpVst.has(t)) {
-            return kpVst.get(t)
-        }
-
-        let vs = getFull()
+    //filterRange, 依時間範圍(含頭含尾)過濾各序列vs[{type,key,arr}], 範圍超出vs之起訖者throw
+    let filterRange = (vs, timeStart, timeEnd) => {
 
         //ts, te, 資料之起始(各ohlc序列首筆之最晚者)與結束(全部序列末筆之最早者), 皆由資料取得而不設固定界限; 無可判斷之序列者為null, 不限該端
         let ts = null
@@ -447,14 +448,40 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
             })
         })
 
-        kpVst.set(t, vst)
-
         return vst
     }
 
-    let buildGetTimeSeriesByTimeRange = async(timeStart, timeEnd) => {
+    //readKeys, 讀取opt.keys: 未給為null(全部序列); 給了而不是由單一檔名組成之陣列即throw(訊息不含輸入值), 不改用全部序列
+    let readKeys = (opt) => {
+        let rd = getOptReader('w-data-tdprovide', opt)
+        return rd.strictArr('keys', null, { check: (v) => toKey(v) !== null, desc: 'a single file name' }, 'an array of keys')
+    }
 
-        let vs = await getTimeSeriesFullByTimeRange(timeStart, timeEnd)
+    //kpVst, 各時間範圍之結果快取, 每個不同之範圍各留一份, 不自動淘汰(同一範圍須回傳同一參照), 以clear清除; 給了opt.keys者不存入
+    let kpVst = new Map()
+    let getTimeSeriesFullByTimeRange = async(timeStart, timeEnd, opt) => {
+
+        chkTimeRange(timeStart, timeEnd)
+        let keys = readKeys(opt)
+
+        //只取所列之序列, 重複之key只列一次
+        if (keys !== null) {
+            return filterRange([...new Set(keys)].map(findSeries), timeStart, timeEnd)
+        }
+
+        //t, 兩時間皆已通過istime而為固定長度, 不同範圍不會組成同一鍵
+        let t = `${timeStart}:${timeEnd}`
+
+        if (!kpVst.has(t)) {
+            kpVst.set(t, filterRange(getFull(), timeStart, timeEnd))
+        }
+
+        return kpVst.get(t)
+    }
+
+    let buildGetTimeSeriesByTimeRange = async(timeStart, timeEnd, opt) => {
+
+        let vs = await getTimeSeriesFullByTimeRange(timeStart, timeEnd, opt)
 
         //兩資料夾有同名序列時, 後列者(param)覆蓋先列者(ohlc), 同getTimeSeries先找fdParam之規則
         let kps = new Map()
@@ -475,9 +502,9 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         return fun
     }
 
-    let buildGetTimeValueByTimeRange = async(timeStart, timeEnd) => {
+    let buildGetTimeValueByTimeRange = async(timeStart, timeEnd, opt) => {
 
-        let vs = await getTimeSeriesFullByTimeRange(timeStart, timeEnd)
+        let vs = await getTimeSeriesFullByTimeRange(timeStart, timeEnd, opt)
 
         //kpt, 以key與time分層之查表(不拼接為單一字串, 否則不同之key與time可組成同一鍵); 兩資料夾有同名序列時併為一份, 同一時間以後列者(param)為準
         let kpt = new Map()

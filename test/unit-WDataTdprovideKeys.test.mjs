@@ -1,0 +1,256 @@
+import assert from 'assert/strict'
+import fs from 'fs'
+import path from 'path'
+import WDataTdprovide from '../src/WDataTdprovide.mjs'
+
+
+//規格來源: 本套件規則帳本 R-13、R-14
+//  K1(R-13) opt.keys 給了只讀取並回傳所列之序列(依所列之次序, 重複者一次), 資料之起訖亦只由其判斷; 結果不留快取, 亦不影響未給 opt.keys 者之快取
+//  K2(R-13) opt.keys 給了而無效者於讀檔之前拒絕; 不存在之 key 拒絕; 空陣列為不取任何序列; 未給(undefined、null)者為全部序列
+//  K3(R-14) 列舉之次序依 key 之字碼單元由小至大, 與檔案系統之列舉次序無關
+
+//fixtures: 於 ./test/_tmp/WDataTdprovideKeys 內各案建立專屬資料夾, 結束後清除
+let fdRoot = path.resolve('./test/_tmp/WDataTdprovideKeys')
+
+let T0 = '2020-01-01T00:00:00'
+let T4 = '2020-01-01T04:00:00'
+let T8 = '2020-01-01T08:00:00'
+
+//各值逐筆相異; eth 起始較晚, short 結束較早, 兩者使全部序列之共同範圍為 T4 至 T4
+let SER = {
+    ohlc: {
+        btc: [{ time: T0, Close: 101.2 }, { time: T4, Close: 102.2 }, { time: T8, Close: 103.2 }],
+        eth: [{ time: T4, Close: 301.1 }, { time: T8, Close: 302.2 }],
+    },
+    param: {
+        ma: [{ time: T4, param: 201.1 }, { time: T8, param: 202.2 }],
+        short: [{ time: T0, param: 401.1 }, { time: T4, param: 402.2 }],
+    },
+}
+
+let nSeq = 0
+
+//mkFx, 建立專屬夾具並回傳兩資料夾之路徑
+let mkFx = (name, ser = SER) => {
+    nSeq++
+    let r = {}
+    for (let type of ['ohlc', 'param']) {
+        r[type] = path.resolve(fdRoot, `${name}-${nSeq}`, type)
+        fs.mkdirSync(r[type], { recursive: true })
+        for (let [k, v] of Object.entries(ser[type])) {
+            fs.writeFileSync(path.resolve(r[type], `${k}.json`), JSON.stringify(v), 'utf8')
+        }
+    }
+    return r
+}
+
+let mk = (name, ser) => {
+    let fx = mkFx(name, ser)
+    return WDataTdprovide(fx.ohlc, fx.param)
+}
+
+let getErr = async(fun) => {
+    try {
+        await fun()
+    }
+    catch (err) {
+        return err
+    }
+    return null
+}
+
+//withPatch, 執行期間以 wrap(原函數) 取代 fs 之同步函數, 結束必還原
+let withPatch = async(name, wrap, fun) => {
+    let orig = fs[name]
+    fs[name] = wrap(orig)
+    try {
+        return await fun()
+    }
+    finally {
+        fs[name] = orig
+    }
+}
+
+//countRead, 執行 fun 期間讀取之檔名(依序)
+let countRead = async(fun) => {
+    let names = []
+    let res = await withPatch('readFileSync', (orig) => function(p, ...args) {
+        if (String(p).startsWith(fdRoot)) {
+            names.push(path.basename(String(p)))
+        }
+        return orig.call(this, p, ...args)
+    }, fun)
+    return { res, names }
+}
+
+
+describe('WDataTdprovide (opt.keys and listing order)', function() {
+
+    before(function() {
+        fs.rmSync(fdRoot, { recursive: true, force: true })
+    })
+
+    after(function() {
+        fs.rmSync(fdRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    })
+
+    describe('K1: 只取所列之序列', function() {
+
+        it('依所列之次序回傳而重複者只列一次, 只讀所列之檔', async function() {
+            let wdt = mk('k1-order')
+            let { res, names } = await countRead(() => wdt.getTimeSeriesFullByTimeRange(T4, T8, { keys: ['ma', 'btc', 'ma'] }))
+            assert.deepEqual(res, [
+                { key: 'ma', arr: SER.param.ma },
+                { key: 'btc', arr: SER.ohlc.btc.slice(1) },
+            ])
+            assert.deepEqual(names, ['ma.json', 'btc.json'])
+        })
+
+        it('資料之起訖只由所列之序列判斷: 全部序列之共同範圍不足而所列者足夠時可查詢', async function() {
+            let wdt = mk('k1-range')
+            assert.equal((await getErr(() => wdt.buildGetTimeSeriesByTimeRange(T0, T4))).timeStartData, T4) //eth 之首筆
+            assert.equal((await getErr(() => wdt.buildGetTimeSeriesByTimeRange(T4, T8))).timeEndData, T4) //short 之末筆
+            let fun = await wdt.buildGetTimeSeriesByTimeRange(T0, T8, { keys: ['btc', 'ma'] })
+            assert.deepEqual(await fun('btc'), SER.ohlc.btc)
+            assert.deepEqual(await fun('ma'), SER.param.ma)
+        })
+
+        it('所列之序列範圍不足時照常拒絕, 附資料之起訖', async function() {
+            let wdt = mk('k1-lack')
+            let e1 = await getErr(() => wdt.buildGetTimeSeriesByTimeRange(T0, T8, { keys: ['btc', 'eth'] }))
+            assert.equal(e1.message, 'invalid timeStart: must be >= timeStartData')
+            assert.equal(e1.timeStartData, T4)
+            let e2 = await getErr(() => wdt.buildGetTimeSeriesByTimeRange(T0, T8, { keys: ['btc', 'short'] }))
+            assert.equal(e2.message, 'invalid timeEnd: must be <= timeEndData')
+            assert.equal(e2.timeEndData, T4)
+        })
+
+        it('未列入之序列檔內容毀損者不影響', async function() {
+            let fx = mkFx('k1-broken')
+            fs.writeFileSync(path.resolve(fx.param, 'bad.json'), '{', 'utf8')
+            let wdt = WDataTdprovide(fx.ohlc, fx.param)
+            assert.equal((await getErr(() => wdt.getTimeSeriesFullByTimeRange(T4, T4))).key, 'bad')
+            assert.equal((await wdt.getTimeSeriesFullByTimeRange(T0, T8, { keys: ['btc'] })).length, 1)
+        })
+
+        it('兩資料夾有同名序列時取 param 者, 起始之判斷依所取者之資料夾', async function() {
+            let wdt = mk('k1-same', { ohlc: { a: SER.ohlc.eth }, param: { a: SER.param.short } })
+            //param 之 a 首筆不作為起始之判斷, 故 T0 之前亦可; 若取 ohlc 之 a 則 T0 早於其首筆而拒絕
+            assert.deepEqual(await wdt.getTimeSeriesFullByTimeRange(T0, T4, { keys: ['a'] }), [{ key: 'a', arr: SER.param.short }])
+        })
+
+        it('單點查詢函數亦只含所列之序列, 其餘 key 以查無拒絕', async function() {
+            let wdt = mk('k1-value')
+            let fun = await wdt.buildGetTimeValueByTimeRange(T0, T8, { keys: ['btc'] })
+            assert.deepEqual(await fun('btc', T8), SER.ohlc.btc[2])
+            let err = await getErr(() => fun('ma', T8))
+            assert.equal(err.message, 'can not get value by key and time between timeStart and timeEnd')
+            let funS = await wdt.buildGetTimeSeriesByTimeRange(T0, T8, { keys: ['btc'] })
+            assert.equal((await getErr(() => funS('ma'))).message, 'can not get series by key between timeStart and timeEnd')
+        })
+
+        it('結果不留快取, 且不影響未給 opt.keys 者之結果與其快取', async function() {
+            let wdt = mk('k1-cache')
+            let opt = { keys: ['btc', 'ma'] }
+            let v1 = await wdt.getTimeSeriesFullByTimeRange(T4, T4, opt)
+            let v2 = await wdt.getTimeSeriesFullByTimeRange(T4, T4, opt)
+            assert.ok(v1 !== v2)
+            assert.deepEqual(v1, v2)
+            let f1 = await wdt.getTimeSeriesFullByTimeRange(T4, T4)
+            assert.deepEqual(f1.map((v) => v.key), ['btc', 'eth', 'ma', 'short'])
+            await wdt.getTimeSeriesFullByTimeRange(T4, T4, opt)
+            assert.ok(await wdt.getTimeSeriesFullByTimeRange(T4, T4) === f1)
+            //序列檔本身之讀取照常快取
+            assert.deepEqual((await countRead(() => wdt.getTimeSeriesFullByTimeRange(T4, T8, opt))).names, [])
+        })
+
+    })
+
+    describe('K2: opt.keys 之檢測', function() {
+
+        let MSG_ARR = 'invalid opt.keys: must be an array of keys'
+        let msgAt = (i) => `invalid opt.keys[${i}]: must be a single file name`
+        for (let [name, keys, msg] of [
+            ['字串', 'btc', MSG_ARR],
+            ['物件', { 0: 'btc', length: 1 }, MSG_ARR],
+            ['Set', new Set(['btc']), MSG_ARR],
+            ['false', false, MSG_ARR],
+            ['含數字', ['btc', 1], msgAt(1)],
+            ['含空字串', [''], msgAt(0)],
+            ['含 null', ['btc', null], msgAt(1)],
+            ['含空位', [, 'btc'], msgAt(0)], // eslint-disable-line no-sparse-arrays
+            ['含上層路徑', ['btc', 'ma', '../ohlc/btc'], msgAt(2)],
+        ]) {
+
+            it(`${name} -> 於讀檔之前拒絕, 訊息不含輸入值`, async function() {
+                let wdt = mk('k2-bad')
+                for (let fn of ['getTimeSeriesFullByTimeRange', 'buildGetTimeSeriesByTimeRange', 'buildGetTimeValueByTimeRange']) {
+                    let { res, names } = await countRead(() => getErr(() => wdt[fn](T4, T4, { keys })))
+                    assert.equal(res?.message, msg, fn)
+                    assert.deepEqual(names, [], fn)
+                }
+            })
+
+        }
+
+        it('opt 給了而非一般物件 -> 拒絕, 不當成未給', async function() {
+            let wdt = mk('k2-opt')
+            for (let opt of [['btc'], 'btc', 5, true, new Map()]) {
+                assert.equal((await getErr(() => wdt.getTimeSeriesFullByTimeRange(T4, T4, opt)))?.message, 'invalid opt: must be a readable object')
+            }
+        })
+
+        it('不存在之 key -> 拒絕並附 err.key, 不略過', async function() {
+            let wdt = mk('k2-missing')
+            let err = await getErr(() => wdt.getTimeSeriesFullByTimeRange(T4, T4, { keys: ['btc', 'nokey'] }))
+            assert.equal(err.message, 'invalid key: must be an existing time series')
+            assert.equal(err.key, 'nokey')
+        })
+
+        it('空陣列為不取任何序列: 起訖不限, 回傳空陣列, 查詢函數一律查無', async function() {
+            let wdt = mk('k2-empty')
+            assert.deepEqual(await wdt.getTimeSeriesFullByTimeRange('0001-01-01T00:00:00', '9999-12-31T23:59:59', { keys: [] }), [])
+            let fun = await wdt.buildGetTimeSeriesByTimeRange(T0, T8, { keys: [] })
+            assert.equal((await getErr(() => fun('btc'))).message, 'can not get series by key between timeStart and timeEnd')
+        })
+
+        it('未給(opt 或 opt.keys 為 undefined、null)-> 全部序列, 與不傳 opt 者同一參照', async function() {
+            let wdt = mk('k2-absent')
+            let v = await wdt.getTimeSeriesFullByTimeRange(T4, T4)
+            for (let opt of [undefined, null, {}, { keys: undefined }, { keys: null }]) {
+                assert.ok(await wdt.getTimeSeriesFullByTimeRange(T4, T4, opt) === v)
+            }
+        })
+
+        it('起訖時間之檢測先於 opt.keys', async function() {
+            let wdt = mk('k2-prior')
+            assert.equal((await getErr(() => wdt.getTimeSeriesFullByTimeRange('x', T4, { keys: 'btc' }))).message, 'invalid timeStart: must be a time string YYYY-MM-DDTHH:mm:ss')
+        })
+
+    })
+
+    describe('K3: 列舉之次序', function() {
+
+        it('檔案系統以任意次序列出時, getKeysParam 與 getTimeSeriesFull 皆依字碼單元排序', async function() {
+            let names = ['_c', 'a10', 'a2', 'B', 'b1', 'Z', '中', '甲']
+            let expect = ['B', 'Z', '_c', 'a10', 'a2', 'b1', '中', '甲']
+            let ser = { ohlc: {}, param: {} }
+            for (let k of names) {
+                ser.ohlc[k] = SER.ohlc.btc
+                ser.param[`p${k}`] = SER.param.short
+            }
+            for (let order of [(vs) => [...vs].reverse(), (vs) => [...vs.filter((v, i) => i % 2), ...vs.filter((v, i) => i % 2 === 0)]]) {
+                let wdt = mk('k3', ser)
+                await withPatch('readdirSync', (orig) => function(p, ...args) {
+                    let vs = orig.call(this, p, ...args)
+                    return String(p).startsWith(fdRoot) ? order(vs) : vs
+                }, async() => {
+                    assert.deepEqual(wdt.getKeysParam(), expect.map((k) => `p${k}`))
+                    assert.deepEqual((await wdt.getTimeSeriesFull()).map((v) => v.key), [...expect, ...expect.map((k) => `p${k}`)])
+                })
+            }
+        })
+
+    })
+
+})
