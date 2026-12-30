@@ -60,6 +60,7 @@ import fsRealPath from 'wsemi/src/fsRealPath.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import isFileName from 'wsemi/src/isFileName.mjs'
+import isbol from 'wsemi/src/isbol.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import istime from 'wsemi/src/istime.mjs'
@@ -88,9 +89,9 @@ let EXT_SERIES = '.json'
  *
  * 檔案或資料夾存在而取不到其狀態或內容(如無權限、被占用)時拋錯，不當成不存在，亦不回傳少列檔案之結果
  *
- * key須為單一檔名(以wsemi之isFileName判定，各平台皆套Windows之嚴格規則：非空字串，不為'.'與'..'，不含'/'、'\\'、冒號、&lt; > " | ? *與控制字元，尾端不為點或空白，不為con、nul、com1等Windows保留名稱)，否則reject，訊息為固定詞彙'invalid key: must be a single file name'，不會讀到資料夾之外之檔；只收字串，數字亦拒收
+ * key須為單一檔名(以wsemi之isFileName判定，各平台皆套Windows之嚴格規則：非空字串，不為'.'與'..'，不含'/'、'\\'、冒號、&lt; > " | ? *與控制字元，尾端不為點或空白，不為con、nul、com1等Windows保留名稱)，否則reject，訊息為固定詞彙'invalid key: must be a single file name'，err.code為'E_KEY_INVALID'，不會讀到資料夾之外之檔；只收字串，數字亦拒收
  *
- * 所有錯誤訊息皆為固定詞彙，不含key、時間、路徑與資料，亦不輸出console；需要知道原因者讀錯誤物件之屬性：查無key與序列檔無資料之err.key(key字串)，取不到序列檔之狀態，或依key查詢者(getTimeSeries、getTimeSeriesByTimeRange，與給了opt.keys之三函數)核對檔名時讀不到資料夾內容(訊息皆為'can not access time series file')之err.key與err.code(系統錯誤碼，如'EACCES')，列舉時資料夾為連結而無權限取得其所指之資料夾(訊息同為'can not access time series file')之err.code(不屬任一key，無err.key)，列舉時讀不到資料夾內容(訊息為'operation failed (code EACCES)'之形式)之err.code，查無資料之單點或序列查詢函數之err.key與err.time，時間範圍超出資料時，訊息為'invalid timeStart: must be >= timeStartData'或'invalid timeEnd: must be &lt;= timeEndData'(其中timeStartData與timeEndData為名稱而非值)，err.timeStart或err.timeEnd為呼叫端給予之時間，err.timeStartData或err.timeEndData為資料之起始或結束時間
+ * 所有錯誤訊息皆為固定詞彙，不含key、時間、路徑與資料，亦不輸出console；需要知道原因者讀錯誤物件之屬性：查無key之err.key(key字串)與err.code(固定為'E_KEY_MISSING')，序列檔無資料之err.key，取不到序列檔之狀態，或依key查詢者(getTimeSeries、getTimeSeriesByTimeRange，與給了opt.keys之三函數)核對檔名時讀不到資料夾內容(訊息皆為'can not access time series file')之err.key與err.code(系統錯誤碼，如'EACCES')，列舉時資料夾為連結而無權限取得其所指之資料夾(訊息同為'can not access time series file')之err.code(不屬任一key，無err.key)，列舉時讀不到資料夾內容(訊息為'operation failed (code EACCES)'之形式)之err.code，查無資料之單點或序列查詢函數之err.key與err.time，時間範圍超出資料時，訊息為'invalid timeStart: must be >= timeStartData'或'invalid timeEnd: must be &lt;= timeEndData'(其中timeStartData與timeEndData為名稱而非值)，err.timeStart或err.timeEnd為呼叫端給予之時間，err.timeStartData或err.timeEndData為資料之起始或結束時間
  *
  * 序列檔之內容須為非空陣列，各元素須為含time(非空字串，不檢查其格式)之物件，否則視為無有效資料，訊息為'time series file has no data'
  *
@@ -100,14 +101,18 @@ let EXT_SERIES = '.json'
  *
  * getTimeSeriesFullByTimeRange與buildGetTimeSeriesByTimeRange、buildGetTimeValueByTimeRange所用之各時間範圍過濾結果亦快取，同一範圍回傳同一參照；每個不同之範圍各留一份且不自動淘汰，占用之記憶體隨查詢過之範圍數增加，以大量不同範圍查詢者(如滑動視窗)可適時呼叫clear清除，或給opt.keys
  *
- * 上述三函數之opt.keys為所要查詢之key陣列：給了只讀取所列之序列檔(查找順序同getTimeSeries)，資料之起訖亦只由所列之序列判斷，過濾結果不留快取；適用於只用到部分序列、各序列起訖不同，或以大量不同範圍查詢者。給了而無效者於讀檔之前reject，訊息依序為：opt給了(非undefined、null)而非一般物件者'invalid opt: must be a readable object'，opt.keys非陣列者'invalid opt.keys: must be an array of keys'，其元素不符key之規則者'invalid opt.keys[0]: must be a single file name'(數字為該元素之索引)
+ * 上述三函數之opt.keys為所要查詢之key陣列：給了只讀取所列之序列檔(查找順序同getTimeSeries)，資料之起訖亦只由所列之序列判斷，過濾結果不留快取；適用於只用到部分序列、各序列起訖不同，或以大量不同範圍查詢者。給了而無效者於讀檔之前reject，訊息依序為：opt給了(非undefined、null)而非一般物件者'invalid opt: must be a readable object'，opt.keys非陣列者'invalid opt.keys: must be an array of keys'，其元素不符key之規則者'invalid opt.keys[0]: must be a single file name'(數字為該元素之索引)。所列之任一key查無序列檔者reject
+ *
+ * opt.skipMissing為true時，opt.keys內查無序列檔者(含為字串而不可作為檔名，故不可能有序列檔者)略過而不reject，供所列之key未必皆有檔之使用者：getTimeSeriesFullByTimeRange之回傳不含被略過者，兩查詢函數以該key查詢時照常reject；元素不是字串者仍reject('invalid opt.keys[0]: must be a string')，序列檔無資料、取不到其狀態，或起訖超出所列各序列者亦照舊reject。未給(undefined、null)為false，給了須為布林值，否則reject('invalid opt.skipMissing: must be a boolean')；未給opt.keys者無作用
+ *
+ * 兩資料夾有同名序列時，給了opt.keys者只取fdParam者(起始時間不受其限制，同其他param序列)，未給者兩者皆取，故資料之起訖可能不同
  *
  * 列舉之次序(getKeysParam、getTimeSeriesFull之各資料夾內)依key之字碼單元由小至大，與檔案系統無關
  *
  * @class
  * @param {String} fdOhlc 輸入儲存K線(ohlc)序列資料夾字串，可為指向資料夾之連結，相對路徑於建構時依當時之工作目錄解析，須為非空且非純空白字串，否則同步拋出Error(訊息為'invalid fdOhlc: must be a non-empty string'或'invalid fdOhlc: must be a non-blank string'等，不含輸入值)；資料夾不存在時建構不拋錯，列舉(getKeysParam、getTimeSeriesFull)時才拋出Error('invalid fd: must be an existing folder')
  * @param {String} fdParam 輸入儲存指標參數序列資料夾字串，規則同fdOhlc(訊息之名稱為fdParam)
- * @returns {Object} 回傳數據提供器物件，提供getKeysParam列舉fdParam內keys函數(僅列第1層之json序列檔)，getTimeSeries(key)讀取序列函數(先找fdParam再找fdOhlc，同名時回傳fdParam者，讀取後快取，key不合或查無key時reject)，getTimeSeriesByTimeRange(key,timeStart,timeEnd)依time過濾(含頭含尾)函數(timeStart與timeEnd須為秒時間字串，否則reject)，getTimeSeriesFull讀取兩資料夾全部序列函數(回傳[{type,key,arr}]，type為'ohlc'或'param'，各依自己之資料夾讀取，兩資料夾有同名序列時各列一項、內容各為自己資料夾之資料)，getTimeSeriesFullByTimeRange(timeStart,timeEnd,opt)依時間範圍過濾全部序列函數(timeStart不可早於資料起始時間，由各ohlc序列首筆判斷；timeEnd不可晚於資料結束時間，由全部序列末筆判斷；否則reject；無ohlc序列時不限起始，無任何序列時起訖皆不限而回傳空陣列；opt.keys給了只過濾所列之序列，回傳依所列之次序而重複者只列一次，任一不存在即reject，空陣列為不取任何序列)，buildGetTimeSeriesByTimeRange(timeStart,timeEnd,opt)建立序列查詢函數fun(key)(同名序列回傳後列者，即param)，buildGetTimeValueByTimeRange(timeStart,timeEnd,opt)建立單點查詢函數fun(key,time)，後兩者之opt同前，查無資料時reject，clear清除全部快取函數(之後之查詢重新列舉與讀檔，先前已回傳之陣列與已建立之查詢函數不受影響)
+ * @returns {Object} 回傳數據提供器物件，提供getKeysParam列舉fdParam內keys函數(僅列第1層之json序列檔)，getTimeSeries(key)讀取序列函數(先找fdParam再找fdOhlc，同名時回傳fdParam者，讀取後快取，key不合或查無key時reject)，getTimeSeriesByTimeRange(key,timeStart,timeEnd)依time過濾(含頭含尾)函數(timeStart與timeEnd須為秒時間字串，否則reject)，getTimeSeriesFull讀取兩資料夾全部序列函數(回傳[{type,key,arr}]，type為'ohlc'或'param'，各依自己之資料夾讀取，兩資料夾有同名序列時各列一項、內容各為自己資料夾之資料)，getTimeSeriesFullByTimeRange(timeStart,timeEnd,opt)依時間範圍過濾全部序列函數(timeStart不可早於資料起始時間，由各ohlc序列首筆判斷；timeEnd不可晚於資料結束時間，由全部序列末筆判斷；否則reject；無ohlc序列時不限起始，無任何序列時起訖皆不限而回傳空陣列；opt.keys給了只過濾所列之序列，回傳依所列之次序而重複者只列一次，任一不存在即reject，opt.skipMissing為true時略過，空陣列為不取任何序列)，buildGetTimeSeriesByTimeRange(timeStart,timeEnd,opt)建立序列查詢函數fun(key)(同名序列回傳後列者，即param)，buildGetTimeValueByTimeRange(timeStart,timeEnd,opt)建立單點查詢函數fun(key,time)，後兩者之opt同前，查無資料時reject，clear清除全部快取函數(之後之查詢重新列舉與讀檔，先前已回傳之陣列與已建立之查詢函數不受影響)
  * @example
  *
  * import fs from 'fs'
@@ -292,7 +297,9 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
     let chkKey = (key) => {
         let k = toKey(key)
         if (k === null) {
-            throw new Error('invalid key: must be a single file name')
+            let err = new Error('invalid key: must be a single file name')
+            err.code = 'E_KEY_INVALID'
+            throw err
         }
         return k
     }
@@ -374,9 +381,9 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         return arr
     }
 
-    //findSeries, 依key取得序列{type,key,arr}並快取, key須已通過toKey: 先找fdParam再找fdOhlc, 同名時以fdParam者為準, 之後不再查檔; 查無者throw
+    //lookSeries, 依key取得序列{type,key,arr}並快取, key須已通過toKey: 先找fdParam再找fdOhlc, 同名時以fdParam者為準, 之後不再查檔; 查無者回傳null
     let kp = new Map()
-    let findSeries = (k) => {
+    let lookSeries = (k) => {
 
         //check
         if (kp.has(k)) {
@@ -392,9 +399,7 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
             type = 'ohlc'
         }
         else {
-            let err = new Error('invalid key: must be an existing time series')
-            err.key = k
-            throw err
+            return null
         }
 
         //v
@@ -403,6 +408,18 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         //save
         kp.set(k, v)
 
+        return v
+    }
+
+    //findSeries, 同lookSeries, 查無者throw
+    let findSeries = (k) => {
+        let v = lookSeries(k)
+        if (v === null) {
+            let err = new Error('invalid key: must be an existing time series')
+            err.key = k
+            err.code = 'E_KEY_MISSING'
+            throw err
+        }
         return v
     }
 
@@ -500,10 +517,24 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
         return vst
     }
 
-    //readKeys, 讀取opt.keys: 未給為null(全部序列); 給了而不是由單一檔名組成之陣列即throw(訊息不含輸入值), 不改用全部序列
+    //readKeys, 讀取opt.keys與opt.skipMissing, 回傳由key取得序列之陣列之函數, 未給opt.keys者回傳null(全部序列); 給了而無效者即throw(訊息不含輸入值), 不改用全部序列
+    //  skipMissing為true者, 字串而不可作為檔名者不可能有序列檔, 視同查無而略過; 重複之key只列一次
     let readKeys = (opt) => {
         let rd = getOptReader('w-data-tdprovide', opt)
-        return rd.strictArr('keys', null, { check: (v) => toKey(v) !== null, desc: 'a single file name' }, 'an array of keys')
+        let skipMissing = rd.strict('skipMissing', false, isbol, 'a boolean')
+        let item = { check: (v) => toKey(v) !== null, desc: 'a single file name' }
+        if (skipMissing) {
+            item = { check: (v) => typeof v === 'string', desc: 'a string' }
+        }
+        let keys = rd.strictArr('keys', null, item, 'an array of keys')
+        if (keys === null) {
+            return null
+        }
+        keys = [...new Set(keys)]
+        if (!skipMissing) {
+            return () => keys.map(findSeries)
+        }
+        return () => keys.filter((k) => toKey(k) !== null).map(lookSeries).filter((v) => v !== null)
     }
 
     //kpVst, 各時間範圍之結果快取, 每個不同之範圍各留一份, 不自動淘汰(同一範圍須回傳同一參照), 以clear清除; 給了opt.keys者不存入
@@ -511,11 +542,11 @@ let WDataTdprovide = (fdOhlc, fdParam) => {
     let getTimeSeriesFullByTimeRange = async(timeStart, timeEnd, opt) => {
 
         chkTimeRange(timeStart, timeEnd)
-        let keys = readKeys(opt)
+        let getByKeys = readKeys(opt)
 
-        //只取所列之序列, 重複之key只列一次
-        if (keys !== null) {
-            return filterRange([...new Set(keys)].map(findSeries), timeStart, timeEnd)
+        //只取所列之序列
+        if (getByKeys !== null) {
+            return filterRange(getByKeys(), timeStart, timeEnd)
         }
 
         //t, 兩時間皆已通過istime而為固定長度, 不同範圍不會組成同一鍵
@@ -624,7 +655,7 @@ export default WDataTdprovide
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 29 2026 15:35:52 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 19:33:43 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
