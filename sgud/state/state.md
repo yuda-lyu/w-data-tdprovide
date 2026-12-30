@@ -1,12 +1,12 @@
 # 狀態(state)
 
 > 現況:當前已開發功能之最新狀態.只記現況,不寫過程(過程見 `sgud/exp/experience.md`).藍圖見 `sgud/rule/rulebook.md`.
-> 更新:2026-12-29(只取所列之序列 `opt.keys` 與列舉之次序).
+> 更新:2026-12-30(略過查無之 key `opt.skipMissing` 與錯誤代碼).
 
 ## 基本資料
 - 入口:`src/WDataTdprovide.mjs`(`WDataTdprovide(fdOhlc, fdParam)`,資料提供器工廠);發布檔 `dist/`、文件 `docs/` 於發布時自動產製,不手改.
-- `package.json` 版本 1.0.93;依賴 `wsemi ^1.9.129`.R-13、R-14 之行為晚於 1.0.93.
-- 測試:`npm test`(mocha,`test/*.test.mjs`):`unit-WDataTdprovide`(19)、`unit-WDataTdprovideLevel`(2)、`unit-WDataTdprovideInput`(134)、`unit-WDataTdprovideAccess`(55)、`unit-WDataTdprovideKeys`(22),共 232 案;測試產物一律寫於 `test/_tmp/`(不入版控,結束後清除).最近一次全綠見下〈驗證〉.
+- `package.json` 版本 1.0.95;依賴 `wsemi ^1.9.132`.R-13 第 4 點(`opt.skipMissing`)與 R-08 之 `E_KEY_MISSING`、`E_KEY_INVALID` 晚於 1.0.95.
+- 測試:`npm test`(mocha,`test/*.test.mjs`):`unit-WDataTdprovide`(19)、`unit-WDataTdprovideLevel`(2)、`unit-WDataTdprovideInput`(134)、`unit-WDataTdprovideAccess`(55)、`unit-WDataTdprovideKeys`(35),共 245 案;測試產物一律寫於 `test/_tmp/`(不入版控,結束後清除).最近一次全綠見下〈驗證〉.
 
 ## 功能現況
 | 功能 | 狀態 | 規則帳本 | 測試 |
@@ -26,6 +26,12 @@
 | 資料之起訖由序列取得,不設固定界限;無可判斷之序列者不限該端 | 已做 | R-12 | 〈Q9〉、〈P7〉 |
 | 依時間範圍查詢全部序列之三函數可以 `opt.keys` 只取所列之序列,起訖亦只由其判斷,結果不留快取 | 已做 | R-13 | 〈K1〉、〈K2〉 |
 | 列舉之次序依 key 之字碼單元由小至大 | 已做 | R-14 | 〈K3〉 |
+| `opt.skipMissing` 為 `true` 時,`opt.keys` 內查無序列檔者(含為字串而不可作為檔名者)略過;其餘失敗照舊拒絕 | 已做 | R-13 | 〈K4〉 |
+| 查無 key 為 `err.code` `E_KEY_MISSING`,key 不可作為檔名或非字串為 `E_KEY_INVALID` | 已做 | R-08 | 〈K5〉 |
+
+## 驗證(2026-12-30)
+- 全套 245 passing／0 failing／0 pending(Windows,Node 26).
+- 逐項改錯 11 項(恆略過、恆不略過、不檢型別、不濾檔名、不濾查無、不檢字串、不去重、記住查無、兩代碼各移除、回顯無效之 key)皆轉紅.
 
 ## 驗證(2026-12-29)
 - 全套 232 passing／0 failing／0 pending(Windows,Node 26);前一版之 210 案於 Linux(Node 24)全數通過.
@@ -39,6 +45,10 @@
 - 資料夾之修改時間不隨項目改名而變之檔案系統(少數網路或虛擬檔案系統)且不分大小寫者,列舉後只改大小寫之檔在呼叫 `clear` 之前仍可能以舊名查得.
 
 ## 輪次紀錄
+### 2026-12-30 略過查無之 key 與錯誤代碼
+- 範圍:下游(w-trade-backtest)之多策略回測須略過沒有檔案之 key,只能逐一試讀並比對訊息開頭;改由本套件提供 `opt.skipMissing` 與 `err.code`.規則帳本改 R-08、R-13.
+- 測試:`unit-WDataTdprovideKeys` 增 13 案(〈K4〉11、〈K5〉2).
+
 ### 2026-12-29 只取所列之序列與列舉之次序
 - 範圍:下游(w-trade-backtest、w-trade-strategy)只用部分序列而受其他序列之起訖限制,或以多個時間窗查詢而記憶體累積;w-trade-solve 以固定亂數種子挑選 key 之結果隨檔案系統而異.規則帳本增 R-13、R-14.
 - 測試增 `unit-WDataTdprovideKeys`(22 案);以複本逐項植入 10 個錯誤,全部轉紅.

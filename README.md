@@ -159,7 +159,9 @@ console.log(await funValue('btc_ma', '2020-01-01T08:00:00'))
 - 已讀之序列、`getTimeSeriesFull` 之結果(含兩資料夾皆無序列時之空陣列)與各時間範圍之過濾結果皆快取於該實例, 同一查詢回傳同一參照(含同時呼叫).
 - 尚未讀取過之 key 以 `getTimeSeries` 查詢時依資料夾現況判定, 其間新增之檔不必呼叫 `clear` 即可查得; 資料夾未變動時各 key 共用一次列舉, 逐一查詢大量 key 之耗時與檔案數成正比.
 - 時間範圍之結果(`getTimeSeriesFullByTimeRange`、`buildGetTimeSeriesByTimeRange`、`buildGetTimeValueByTimeRange`)每個不同之範圍各留一份, 不自動淘汰, 占用之記憶體隨查詢過之範圍數增加.
-- 上述三函數之第 3 參數 `opt.keys` 為所要查詢之 key 陣列: 給了只讀取所列之序列檔(查找順序同 `getTimeSeries`), 資料之起訖亦只由所列之序列判斷, 過濾結果不留快取. 只用到部分序列、資料夾內各序列起訖不同, 或以大量不同範圍查詢者宜給之. 任一 key 不存在即 reject; 空陣列為不取任何序列. 給了而無效者於讀檔之前 reject: `opt` 不是一般物件(陣列、`Map`、類別實例等)為 `invalid opt: must be a readable object`, `opt.keys` 不是陣列為 `invalid opt.keys: must be an array of keys`, 其元素不符 key 之規則為 `invalid opt.keys[0]: must be a single file name`(數字為索引); `undefined`、`null` 為未給.
+- 上述三函數之第 3 參數 `opt.keys` 為所要查詢之 key 陣列: 給了只讀取所列之序列檔(查找順序同 `getTimeSeries`), 資料之起訖亦只由所列之序列判斷, 過濾結果不留快取. 只用到部分序列、資料夾內各序列起訖不同, 或以大量不同範圍查詢者宜給之. 任一 key 不存在即 reject(給了 `opt.skipMissing` 者除外, 見下); 空陣列為不取任何序列. 兩資料夾有同名序列時, 給了 `opt.keys` 者只取 `fdParam` 者, 未給者兩者皆取, 故資料之起訖可能不同. 給了而無效者於讀檔之前 reject: `opt` 不是一般物件(陣列、`Map`、類別實例等)為 `invalid opt: must be a readable object`, `opt.keys` 不是陣列為 `invalid opt.keys: must be an array of keys`, 其元素不符 key 之規則為 `invalid opt.keys[0]: must be a single file name`(數字為索引); `undefined`、`null` 為未給.
+- 所列之 key 未必皆有序列檔者, 另給 `opt.skipMissing: true`(預設 `false`): 查無序列檔者, 含為字串而不可作為檔名者, 略過而不 reject; `getTimeSeriesFullByTimeRange` 之結果不含被略過者, 兩個查詢函數以該 key 查詢時照常 reject(`err.key`). 元素不是字串(`invalid opt.keys[0]: must be a string`)、序列檔無有效資料、取不到其狀態, 或起訖超出所列各序列者照舊 reject. 給了而不是布林值者 reject(`invalid opt.skipMissing: must be a boolean`); 未給 `opt.keys` 者無作用.
+- 以 key 查詢序列失敗時, 以 `err.code` 分辨: 查無序列檔為 `E_KEY_MISSING`(附 `err.key`), key 不可作為檔名或不是字串為 `E_KEY_INVALID`; 其他代碼(如 `EACCES`)為系統錯誤碼.
 - 以大量不同範圍查詢(如滑動視窗)或序列檔已更新時, 呼叫 `wdt.clear()` 清除全部快取, 之後之查詢重新列舉與讀檔; 先前已回傳之陣列與已建立之查詢函數不受影響.
 
 ```alias
@@ -170,6 +172,10 @@ console.log((await funBtc('btc')).length)
 ```
 
 ## Breaking changes
+晚於 1.0.95 之版本起(略過查無之 key 與錯誤代碼):
+- 新增 `getTimeSeriesFullByTimeRange`、`buildGetTimeSeriesByTimeRange`、`buildGetTimeValueByTimeRange` 之 `opt.skipMissing`(見〈快取與記憶體〉); 先前忽略此鍵, 現給了而不是布林值者 reject.
+- `invalid key: must be an existing time series` 與 `invalid key: must be a single file name` 之錯誤增加 `err.code`(`E_KEY_MISSING`、`E_KEY_INVALID`), 先前無此屬性; 訊息與 `err.key` 不變.
+
 晚於 1.0.93 之版本起(列舉之次序):
 - **`getKeysParam` 與 `getTimeSeriesFull`(各資料夾內)之次序改為依 key 之字碼單元由小至大**: 先前為檔案系統列舉之次序, 於 Windows 大小寫混合時不同(如 `a`、`B` 改為 `B`、`a`), 於 Linux 不固定. 依次序取用(如以固定之亂數種子挑選 key)者, 結果可能改變.
 - 新增 `getTimeSeriesFullByTimeRange`、`buildGetTimeSeriesByTimeRange`、`buildGetTimeValueByTimeRange` 之 `opt.keys`(見〈快取與記憶體〉); 先前忽略第 3 參數, 現給了而不是一般物件者 reject.

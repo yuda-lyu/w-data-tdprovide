@@ -20,7 +20,7 @@
 | R-10 | 序列檔之各元素須為含 `time`(非空字串)之物件,於讀檔時檢查 | 已做 |
 | R-11 | 同一實例之同一查詢回傳同一參照(含同時呼叫,亦含無任何序列時);快取不自動淘汰,以 `clear` 清除 | 已做 |
 | R-12 | 資料之起訖由序列取得,不設固定界限 | 已做 |
-| R-13 | 依時間範圍查詢全部序列之三函數可以 `opt.keys` 只取所列之序列:讀檔、起訖判斷與結果皆只及於所列者,不留快取 | 已做 |
+| R-13 | 依時間範圍查詢全部序列之三函數可以 `opt.keys` 只取所列之序列:讀檔、起訖判斷與結果皆只及於所列者,不留快取;`opt.skipMissing` 為 `true` 者略過查無序列檔之 key | 已做 |
 | R-14 | 列舉之次序依 key 之字碼單元由小至大,與檔案系統無關 | 已做 |
 
 ## R-01 wsemi 列舉函數須以設定物件明寫層數意圖
@@ -153,7 +153,7 @@
 ## R-08 錯誤訊息固定詞彙、不輸出 console
 
 **規則**
-1. 所有 `new Error(` 之訊息為字面固定詞彙,不含樣板插值(不回顯 `key`、時間、路徑、資料);需要使用端知道原因者放錯誤物件屬性:`err.key`(查無 key、序列檔無資料、取不到檔案狀態、`fun(key)` 查無)、`err.code`(取不到檔案狀態、資料夾內容或資料夾實際位置之系統錯誤碼;對象為資料夾而不屬任一 key 者 `err.key` 為 `undefined`)、`err.time`(單點查無)、`err.timeStart`／`err.timeEnd`(給予之時間)與 `err.timeStartData`／`err.timeEndData`(資料之起訖),並於 JSDoc 註明.檢測不符之拒收(`invalid key: must be a single file name`、`invalid timeStart`、`invalid timeEnd`)不放屬性;`fun(key)`、`fun(key, time)` 查無時放呼叫端給予之原值;`err.timeStart`／`err.timeEnd` 只於已通過 `istime` 後之超出資料處放入.
+1. 所有 `new Error(` 之訊息為字面固定詞彙,不含樣板插值(不回顯 `key`、時間、路徑、資料);需要使用端知道原因者放錯誤物件屬性:`err.key`(查無 key、序列檔無資料、取不到檔案狀態、`fun(key)` 查無)、`err.code`(查無 key 為 `E_KEY_MISSING`,key 不可作為檔名或非字串為 `E_KEY_INVALID`,使用端據以分辨而不比對訊息;取不到檔案狀態、資料夾內容或資料夾實際位置之系統錯誤碼;對象為資料夾而不屬任一 key 者 `err.key` 為 `undefined`)、`err.time`(單點查無)、`err.timeStart`／`err.timeEnd`(給予之時間)與 `err.timeStartData`／`err.timeEndData`(資料之起訖),並於 JSDoc 註明.檢測不符之拒收(`invalid timeStart`、`invalid timeEnd`)不放屬性,`invalid key: must be a single file name` 只放 `err.code`,不放 `err.key`(不回顯輸入值);`fun(key)`、`fun(key, time)` 查無時放呼叫端給予之原值;`err.timeStart`／`err.timeEnd` 只於已通過 `istime` 後之超出資料處放入.
 2. 時間超出資料之訊息為 `invalid timeStart: must be >= timeStartData`、`invalid timeEnd: must be <= timeEndData`(`timeStartData`、`timeEndData` 為名稱而非值,沿用 wsemi 之 `must be <= vend` 形式,且使下游以名稱比對之既有測試仍可比對).
 3. 套件內不輸出 console(程式碼行 0 處;註解掉之除錯行不算).
 
@@ -161,7 +161,7 @@
 
 **判準**:命中數相符,`new Error(` 之引數不含 `` ` `` 與 `${`;`unit-WDataTdprovideInput` 〈P7〉全綠(含訊息不含 key、路徑與時間,且於單一 `console.*` 攔截下 0 次呼叫);變異(訊息改回含插值、移除錯誤屬性、加入 console)須轉紅.
 
-**測試對照**:`unit-WDataTdprovideInput` 〈P7〉(8 案,含 1 案釘住);既有 `unit-WDataTdprovide` 以固定訊息釘住六處訊息.
+**測試對照**:`unit-WDataTdprovideInput` 〈P7〉(8 案,含 1 案釘住);`unit-WDataTdprovideKeys` 〈K5〉(2 案:兩代碼與有無 `err.key`);既有 `unit-WDataTdprovide` 以固定訊息釘住六處訊息.
 
 ## R-09 資料夾之位置
 
@@ -223,16 +223,18 @@
 
 **規則**
 1. `getTimeSeriesFullByTimeRange`、`buildGetTimeSeriesByTimeRange`、`buildGetTimeValueByTimeRange` 收第 3 參數 `opt`;`opt.keys` 給了只以 `findSeries` 取所列之序列(查找順序同 `getTimeSeries`),不列舉資料夾,依所列之次序、重複者只列一次;範圍之判斷與過濾同經 `filterRange`,只看所列者.
-2. `opt.keys` 為 K3 之例外:給了而不是由單一檔名組成之陣列,或 `opt` 給了而非一般物件,一律於讀檔之前拒絕,不改用全部序列.不存在之 key 拒絕(同 `getTimeSeries` 之訊息與 `err.key`),不略過.空陣列為不取任何序列;`undefined`、`null` 為未給.
+2. `opt.keys` 為 K3 之例外:給了而不是由單一檔名組成之陣列,或 `opt` 給了而非一般物件,一律於讀檔之前拒絕,不改用全部序列.不存在之 key 拒絕(同 `getTimeSeries` 之訊息、`err.key` 與 `err.code`),除第 4 點外不略過.空陣列為不取任何序列;`undefined`、`null` 為未給.
 3. 給了 `opt.keys` 之結果不存入 `kpVst`;未給者照 R-11.
+4. `opt.skipMissing`(布林值,預設 `false`)為 `true` 者:`opt.keys` 內查無序列檔者略過,為字串而不可作為檔名者不可能有序列檔,視同查無;起訖只由其餘者判斷,全部略過者同空陣列.只略過「查無」一種:元素不是字串、序列檔無有效資料、取不到其狀態、起訖超出者照舊拒絕.略過者不留紀錄,其後放入檔案即取得.給了而非布林值者於讀檔之前拒絕(未給 `opt.keys` 者亦然);未給 `opt.keys` 者無作用.
+5. 兩資料夾有同名序列時,`opt.keys` 只取 `param` 者(同 `findSeries`),未給 `opt.keys` 者兩者皆取;故同一組 key 於兩種查法之資料起始時間可能不同,JSDoc 與 README 載明.
 
-**why**:資料夾內各序列之起訖不同時,全部序列之共同範圍可能短於使用者所需,而使用者只用其中幾個序列;以大量不同範圍查詢全部序列者,每個範圍各留一份全部序列之過濾結果,記憶體隨範圍數增加.
+**why**:資料夾內各序列之起訖不同時,全部序列之共同範圍可能短於使用者所需,而使用者只用其中幾個序列;以大量不同範圍查詢全部序列者,每個範圍各留一份全部序列之過濾結果,記憶體隨範圍數增加.多策略回測時,部分策略所用之 key 可能沒有檔案;使用端須逐一試讀並比對錯誤訊息才分得出查無,故由本套件提供略過與代碼.
 
-**站點全集**:`\bfilterRange\(`:2 處(所列者、全部);`\bfindSeries\b`:定義 1 處、使用 2 處(`getTimeSeries`、所列者);`kpVst.set`:1 處(只於未給 `opt.keys` 時).
+**站點全集**:`\bfilterRange\(`:2 處(所列者、全部);`\bfindSeries\b`:定義 1 處、使用 2 處(`getTimeSeries`、`readKeys` 之未略過者);`\blookSeries\b`(查無回 `null`):定義 1 處、使用 2 處(`findSeries`、`readKeys` 之略過者);`kpVst.set`:1 處(只於未給 `opt.keys` 時).
 
-**判準**:命中數相符;`unit-WDataTdprovideKeys` 〈K1〉〈K2〉全綠;變異(起訖改看全部序列、任一 `buildGet*` 不傳 `opt`、空陣列當未給、不去重、型別恆為 `ohlc`、不檢名稱)須轉紅.
+**判準**:命中數相符;`unit-WDataTdprovideKeys` 〈K1〉〈K2〉〈K4〉全綠;變異(起訖改看全部序列、任一 `buildGet*` 不傳 `opt`、空陣列當未給、不去重、型別恆為 `ohlc`、不檢名稱、`skipMissing` 恆為真或恆為假、略過時不濾掉不可作為檔名者、略過時不檢元素為字串)須轉紅.
 
-**測試對照**:`unit-WDataTdprovideKeys` 〈K1〉(7 案)、〈K2〉(14 案).
+**測試對照**:`unit-WDataTdprovideKeys` 〈K1〉(7 案)、〈K2〉(14 案)、〈K4〉(11 案).
 
 ## R-14 列舉之次序
 
