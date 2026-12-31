@@ -17,7 +17,7 @@
 | R-07 | 建構時 `fdOhlc`、`fdParam` 以 `chkPath(…, { nonBlank: true })` 檢測,不符即同步拋出 | 已做 |
 | R-08 | 錯誤訊息一律為固定詞彙(不回顯 key、時間、路徑與資料),原因放錯誤物件屬性;套件內不輸出 console | 已做 |
 | R-09 | 資料夾於建構時解析為絕對路徑;資料夾本身為連結者,列舉與讀取皆跟進,所指無權限者兩者皆報取不到 | 已做 |
-| R-10 | 序列檔之各元素須為含 `time`(非空字串)之物件,於讀檔時檢查 | 已做 |
+| R-10 | 序列檔之各元素須為含 `time`(非空字串)之物件,於讀檔時檢查;讀不到、毀損與無有效資料分開報 | 已做 |
 | R-11 | 同一實例之同一查詢回傳同一參照(含同時呼叫,亦含無任何序列時);快取不自動淘汰,以 `clear` 清除 | 已做 |
 | R-12 | 資料之起訖由序列取得,不設固定界限 | 已做 |
 | R-13 | 依時間範圍查詢全部序列之三函數可以 `opt.keys` 只取所列之序列:讀檔、起訖判斷與結果皆只及於所列者,不留快取;`opt.skipMissing` 為 `true` 者略過查無序列檔之 key | 已做 |
@@ -153,15 +153,15 @@
 ## R-08 錯誤訊息固定詞彙、不輸出 console
 
 **規則**
-1. 所有 `new Error(` 之訊息為字面固定詞彙,不含樣板插值(不回顯 `key`、時間、路徑、資料);需要使用端知道原因者放錯誤物件屬性:`err.key`(查無 key、序列檔無資料、取不到檔案狀態、`fun(key)` 查無)、`err.code`(查無 key 為 `E_KEY_MISSING`,key 不可作為檔名或非字串為 `E_KEY_INVALID`,使用端據以分辨而不比對訊息;取不到檔案狀態、資料夾內容或資料夾實際位置之系統錯誤碼;對象為資料夾而不屬任一 key 者 `err.key` 為 `undefined`)、`err.time`(單點查無)、`err.timeStart`／`err.timeEnd`(給予之時間)與 `err.timeStartData`／`err.timeEndData`(資料之起訖),並於 JSDoc 註明.檢測不符之拒收(`invalid timeStart`、`invalid timeEnd`)不放屬性,`invalid key: must be a single file name` 只放 `err.code`,不放 `err.key`(不回顯輸入值);`fun(key)`、`fun(key, time)` 查無時放呼叫端給予之原值;`err.timeStart`／`err.timeEnd` 只於已通過 `istime` 後之超出資料處放入.
+1. 所有 `new Error(` 之訊息為字面固定詞彙,不含樣板插值(不回顯 `key`、時間、路徑、資料);需要使用端知道原因者放錯誤物件屬性:`err.key`(查無 key、序列檔無資料、內容不是合法 JSON、取不到檔案狀態或內容、`fun(key)` 查無;時間超出資料者為決定該端起訖之序列,相同者取先列者)、`err.code`(查無 key 為 `E_KEY_MISSING`,key 不可作為檔名或非字串為 `E_KEY_INVALID`,使用端據以分辨而不比對訊息,兩 `buildGet*` 之 `fun` 以 `setErrKey` 給相同代碼,有該 key 而範圍內或該時間無資料者不給;取不到檔案狀態或內容、資料夾內容或資料夾實際位置之系統錯誤碼;對象為資料夾而不屬任一 key 者 `err.key` 為 `undefined`)、`err.time`(單點查無)、`err.timeStart`／`err.timeEnd`(給予之時間)與 `err.timeStartData`／`err.timeEndData`(資料之起訖),並於 JSDoc 註明.檢測不符之拒收(`invalid timeStart`、`invalid timeEnd`)不放屬性,`invalid key: must be a single file name` 只放 `err.code`,不放 `err.key`(不回顯輸入值);`fun(key)`、`fun(key, time)` 查無時放呼叫端給予之原值;`err.timeStart`／`err.timeEnd` 只於已通過 `istime` 後之超出資料處放入.
 2. 時間超出資料之訊息為 `invalid timeStart: must be >= timeStartData`、`invalid timeEnd: must be <= timeEndData`(`timeStartData`、`timeEndData` 為名稱而非值,沿用 wsemi 之 `must be <= vend` 形式,且使下游以名稱比對之既有測試仍可比對).
 3. 套件內不輸出 console(程式碼行 0 處;註解掉之除錯行不算).
 
-**站點全集**:`new Error\(`:12 處(`chkPath` 回傳 2、`can not access time series file` 1、`invalid key: must be a single file name` 1、`invalid timeStart: must be a time string …`／`invalid timeEnd: …` 2、`time series file has no data` 1、`invalid key: must be an existing time series` 1、時間超出資料 2、`can not get series by key between timeStart and timeEnd` 1、`can not get value by key and time between timeStart and timeEnd` 1);`console\.` 於非註解行 0 處.
+**站點全集**:`new Error\(`:13 處(`chkPath` 回傳 2、`can not access time series file` 1、`invalid key: must be a single file name` 1、`invalid timeStart: must be a time string …`／`invalid timeEnd: …` 2、`time series file has no data` 1、`invalid time series file: must be a valid JSON text` 1、`invalid key: must be an existing time series` 1、時間超出資料 2、`can not get series by key between timeStart and timeEnd` 1、`can not get value by key and time between timeStart and timeEnd` 1);`\bsetErrKey\(`:2 處(兩 `buildGet*` 之 `fun`);`\bkeyStart\b`、`\bkeyEnd\b`:各 3 處(`filterRange`);`console\.` 於非註解行 0 處.
 
 **判準**:命中數相符,`new Error(` 之引數不含 `` ` `` 與 `${`;`unit-WDataTdprovideInput` 〈P7〉全綠(含訊息不含 key、路徑與時間,且於單一 `console.*` 攔截下 0 次呼叫);變異(訊息改回含插值、移除錯誤屬性、加入 console)須轉紅.
 
-**測試對照**:`unit-WDataTdprovideInput` 〈P7〉(8 案,含 1 案釘住);`unit-WDataTdprovideKeys` 〈K5〉(2 案:兩代碼與有無 `err.key`);既有 `unit-WDataTdprovide` 以固定訊息釘住六處訊息.
+**測試對照**:`unit-WDataTdprovideInput` 〈P7〉(8 案,含 1 案釘住);`unit-WDataTdprovideKeys` 〈K5〉(5 案:兩代碼與有無 `err.key`,含兩 `buildGet*` 之 `fun`)、〈K6〉(2 案:時間超出資料之 `err.key`);既有 `unit-WDataTdprovide` 以固定訊息釘住六處訊息.
 
 ## R-09 資料夾之位置
 
@@ -178,17 +178,19 @@
 
 **測試對照**:`unit-WDataTdprovideAccess` 〈Q1〉(8 案,含 3 案釘住).
 
-## R-10 序列檔之各元素
+## R-10 序列檔之讀取與各元素
 
-**規則**:`readSeries` 於讀檔時檢查:須為非空陣列,且各元素之 `time` 為非空字串(`isestr(get(m, 'time'))`),不符即以 `time series file has no data`(`err.key`)拋出且不快取.不檢查 `time` 之格式與排序(格式不同者以字串比較,為既有行為).
+**規則**
+1. `readSeries` 於讀檔時檢查:須為非空陣列,且各元素之 `time` 為非空字串(`isestr(get(m, 'time'))`),不符即以 `time series file has no data`(`err.key`)拋出且不快取.不檢查 `time` 之格式與排序(格式不同者以字串比較,為既有行為).
+2. 讀檔失敗依 wsemi `fsReadJson` 之 `state` 分辨,皆附 `err.key` 且不快取:`unreadable`(無權限、被占用等)為 `can not access time series file`(`err.code` 為系統錯誤碼,同取不到檔案狀態者);`corrupt`(不是合法 JSON,含空檔)為 `invalid time series file: must be a valid JSON text`(無 `err.code`);`missing`(確認存在之後、讀取之前被刪除)同無有效資料者.
 
-**why**:wsemi `isearr` 對長度 2 以上之陣列不檢查各元素;陣列內有 `null` 時,依時間範圍查詢拋出原生錯誤,末筆無 `time` 時資料結束時間成為空字串而拒絕全部範圍.
+**why**:wsemi `isearr` 對長度 2 以上之陣列不檢查各元素;陣列內有 `null` 時,依時間範圍查詢拋出原生錯誤,末筆無 `time` 時資料結束時間成為空字串而拒絕全部範圍.無權限與被占用者排除後重試即可,毀損者須重產檔案,處置不同故訊息分開.
 
-**站點全集**:`isestr\(`:1 處(`readSeries`).
+**站點全集**:`isestr\(`、`fsReadJson\(`:各 1 處(`readSeries`);`\bgenErrAccess\(r\.error`:1 處(`readSeries`).
 
-**判準**:命中數相符;`unit-WDataTdprovideAccess` 〈Q4〉全綠;變異(移除元素檢查、只查首筆)須轉紅.
+**判準**:命中數相符;`unit-WDataTdprovideAccess` 〈Q4〉與 `unit-WDataTdprovideKeys` 〈K7〉全綠;變異(移除元素檢查、只查首筆、移除 `unreadable` 或 `corrupt` 任一分支、`missing` 併入任一分支)須轉紅.
 
-**測試對照**:`unit-WDataTdprovideAccess` 〈Q4〉(8 案,含 1 案釘住).
+**測試對照**:`unit-WDataTdprovideAccess` 〈Q4〉(8 案,含 1 案釘住);`unit-WDataTdprovideKeys` 〈K7〉(8 案).
 
 ## R-11 快取之參照與清除
 

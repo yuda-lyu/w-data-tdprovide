@@ -734,18 +734,22 @@ describe('WDataTdprovide (input checks)', function() {
             assert.deepStrictEqual(logs, [])
         })
 
-        it('檔案無有效資料(空陣列、非陣列、JSON 損毀): 訊息固定、不含路徑與 key, err.key 為該 key', async function() {
+        it('檔案無有效資料(空陣列、非陣列)與 JSON 損毀: 訊息各自固定、不含路徑與 key, err.key 為該 key', async function() {
             let fx = mkFxBase('p7-nodata')
             fx.write(fx.fdParam, 'emptyArr.json', [])
             fx.write(fx.fdParam, 'notArr.json', { a: 1 })
             fx.write(fx.fdOhlc, 'badJson.json', '{bad')
             let wdt = WDataTdprovide(fx.fdOhlc, fx.fdParam)
-            for (let k of ['emptyArr', 'notArr', 'badJson']) {
+            for (let [k, msg] of [
+                ['emptyArr', 'time series file has no data'],
+                ['notArr', 'time series file has no data'],
+                ['badJson', 'invalid time series file: must be a valid JSON text'],
+            ]) {
                 let err = null
                 let logs = await captureConsole(async() => {
                     err = await getErr(() => wdt.getTimeSeries(k))
                 })
-                assert.strictEqual(err.message, 'time series file has no data')
+                assert.strictEqual(err.message, msg)
                 assert.strictEqual(err.key, k)
                 assert.ok(!err.message.includes(fx.root))
                 assert.deepStrictEqual(logs, [])

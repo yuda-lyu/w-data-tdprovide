@@ -1,12 +1,12 @@
 # 狀態(state)
 
 > 現況:當前已開發功能之最新狀態.只記現況,不寫過程(過程見 `sgud/exp/experience.md`).藍圖見 `sgud/rule/rulebook.md`.
-> 更新:2026-12-30(略過查無之 key `opt.skipMissing` 與錯誤代碼).
+> 更新:2026-12-31(錯誤之分辨;sh2053).
 
 ## 基本資料
 - 入口:`src/WDataTdprovide.mjs`(`WDataTdprovide(fdOhlc, fdParam)`,資料提供器工廠);發布檔 `dist/`、文件 `docs/` 於發布時自動產製,不手改.
-- `package.json` 版本 1.0.95;依賴 `wsemi ^1.9.132`.R-13 第 4 點(`opt.skipMissing`)與 R-08 之 `E_KEY_MISSING`、`E_KEY_INVALID` 晚於 1.0.95.
-- 測試:`npm test`(mocha,`test/*.test.mjs`):`unit-WDataTdprovide`(19)、`unit-WDataTdprovideLevel`(2)、`unit-WDataTdprovideInput`(134)、`unit-WDataTdprovideAccess`(55)、`unit-WDataTdprovideKeys`(35),共 245 案;測試產物一律寫於 `test/_tmp/`(不入版控,結束後清除).最近一次全綠見下〈驗證〉.
+- `package.json` 版本 1.0.96;依賴 `wsemi ^1.9.133`.R-10 第 2 點(讀不到、毀損與無有效資料分開報)、兩 `buildGet*` 之 `fun` 之 `err.code` 與時間超出資料之 `err.key`(R-08)晚於 1.0.96.
+- 測試:`npm test`(mocha,`test/*.test.mjs`):`unit-WDataTdprovide`(19)、`unit-WDataTdprovideLevel`(2)、`unit-WDataTdprovideInput`(134)、`unit-WDataTdprovideAccess`(55)、`unit-WDataTdprovideKeys`(48),共 258 案;測試產物一律寫於 `test/_tmp/`(不入版控,結束後清除).最近一次全綠見下〈驗證〉.
 
 ## 功能現況
 | 功能 | 狀態 | 規則帳本 | 測試 |
@@ -22,12 +22,19 @@
 | 錯誤訊息固定詞彙、原因放 `err.key`／`err.code`／`err.time`／`err.timeStart`／`err.timeEnd`／`err.timeStartData`／`err.timeEndData`;無 console 輸出 | 已做 | R-08 | 〈P7〉、〈Q3〉、`unit-WDataTdprovide` |
 | 資料夾於建構時解析為絕對路徑;資料夾本身為連結者,列舉與讀取皆跟進,所指無權限者列舉報 `can not access time series file`(`err.code`) | 已做 | R-09 | 〈Q1〉 |
 | 序列檔之各元素須為含 `time`(非空字串)之物件,讀檔時檢查;不檢查 `time` 之格式 | 已做 | R-10 | 〈Q4〉 |
+| 讀不到序列檔之內容(附 `err.code`)、內容不是合法 JSON 與無有效資料,各有固定訊息並附 `err.key` | 已做 | R-10 | 〈K7〉 |
+| 時間範圍超出資料之錯誤附 `err.key`,為決定該端起訖之序列 | 已做 | R-08 | 〈K6〉 |
 | 同一查詢回傳同一參照(含同時呼叫,亦含兩資料夾皆無序列時);快取不自動淘汰,`clear` 清除全部快取 | 已做 | R-11 | 〈Q6〉、〈Q8〉 |
 | 資料之起訖由序列取得,不設固定界限;無可判斷之序列者不限該端 | 已做 | R-12 | 〈Q9〉、〈P7〉 |
 | 依時間範圍查詢全部序列之三函數可以 `opt.keys` 只取所列之序列,起訖亦只由其判斷,結果不留快取 | 已做 | R-13 | 〈K1〉、〈K2〉 |
 | 列舉之次序依 key 之字碼單元由小至大 | 已做 | R-14 | 〈K3〉 |
 | `opt.skipMissing` 為 `true` 時,`opt.keys` 內查無序列檔者(含為字串而不可作為檔名者)略過;其餘失敗照舊拒絕 | 已做 | R-13 | 〈K4〉 |
-| 查無 key 為 `err.code` `E_KEY_MISSING`,key 不可作為檔名或非字串為 `E_KEY_INVALID` | 已做 | R-08 | 〈K5〉 |
+| 查無 key 為 `err.code` `E_KEY_MISSING`,key 不可作為檔名或非字串為 `E_KEY_INVALID`;兩 `buildGet*` 之 `fun` 亦同 | 已做 | R-08 | 〈K5〉 |
+
+## 驗證(sh2053,2026-12-31)
+- 全套 258 passing／0 failing／0 pending(Windows,Node 26).
+- 新案對改前之 `src`:〈K5〉2 案、〈K6〉2 案、〈K7〉7 案與 `unit-WDataTdprovideInput` 之 JSON 損毀一案轉紅;其餘 2 案為釘住之現行行為.
+- 改動行之機械變異與逐條改回舊寫法之結果:27/27 與 6/6 皆轉紅,存活 0.
 
 ## 驗證(2026-12-30)
 - 全套 245 passing／0 failing／0 pending(Windows,Node 26).
@@ -41,7 +48,6 @@
 - eslint 0 problems;`readme-lint` pass;private-guard CLEAN.
 
 ## 已知缺口
-- 序列檔狀態正常而讀取內容失敗(如無讀取權限)者,以 `time series file has no data`(`err.key`)拋出,與內容無效者同一訊息,不帶系統錯誤碼.
 - 資料夾之修改時間不隨項目改名而變之檔案系統(少數網路或虛擬檔案系統)且不分大小寫者,列舉後只改大小寫之檔在呼叫 `clear` 之前仍可能以舊名查得.
 
 ## 輪次紀錄
